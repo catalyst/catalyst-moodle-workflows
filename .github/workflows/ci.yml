@@ -113,9 +113,13 @@ on:
     secrets:
       MOODLE_MARKETPLACE_TOKEN:
         required: false
-      COMPOSER_TRIGGER_URL:
+      COMPOSER_BASE_URL:
+        required: false
+      COMPOSER_PROJECT_ID:
         required: false
       COMPOSER_TRIGGER_TOKEN:
+        required: false
+      COMPOSER_API_TOKEN:
         required: false
 
 jobs:
@@ -1069,9 +1073,6 @@ jobs:
       - grunt
       - phpmd
       - phpdoc
-    env:
-      COMPOSER_TRIGGER_URL: ${{ secrets.COMPOSER_TRIGGER_URL }}
-      COMPOSER_TRIGGER_TOKEN: ${{ secrets.COMPOSER_TRIGGER_TOKEN }}
     if: |
       always() &&
       !contains(needs.*.result, 'failure') &&
@@ -1087,14 +1088,20 @@ jobs:
           fetch-depth: 1
           submodules: true
 
-      - name: Trigger GitLab pipeline
-        run: |
-          set -euo pipefail
-          curl --silent --show-error --fail \
-            --request POST \
-            --header "Content-Type: application/x-www-form-urlencoded" \
-            --data-urlencode "token=${COMPOSER_TRIGGER_TOKEN}" \
-            --data-urlencode "ref=main" \
-            --data-urlencode "variables[source_repo]=git@github.com:${GITHUB_REPOSITORY}.git" \
-            --data-urlencode "variables[source_commit]=${GITHUB_SHA}" \
-            "${COMPOSER_TRIGGER_URL}"
+      - name: Check out CI code
+        uses: actions/checkout@v3
+        with:
+          path: ci
+          repository: ${{ inputs.internal_workflow_repository }}
+          ref: ${{ inputs.internal_workflow_branch }}
+          token: ${{ github.token }}
+
+      - name: Trigger GitLab pipeline and wait for the result
+        # Waits for the publish pipeline, which can queue behind other publishes.
+        timeout-minutes: 60
+        uses: ./ci/.github/plugin/composer-publish
+        with:
+          base_url: ${{ secrets.COMPOSER_BASE_URL }}
+          project_id: ${{ secrets.COMPOSER_PROJECT_ID }}
+          trigger_token: ${{ secrets.COMPOSER_TRIGGER_TOKEN }}
+          api_token: ${{ secrets.COMPOSER_API_TOKEN }}
