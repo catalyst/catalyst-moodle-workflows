@@ -1,0 +1,121 @@
+name: 'Composer publish'
+description: 'Trigger the GitLab Composer publish pipeline and wait for its result'
+inputs:
+  base_url:
+    description: 'Base URL of the GitLab server, e.g. https://gitlab.example.com'
+    required: true
+  project_id:
+    description: 'ID of the GitLab project that publishes the package'
+    required: true
+  trigger_token:
+    description: 'GitLab pipeline trigger token'
+    required: true
+  api_token:
+    description: 'GitLab token with read_api on the target project, used to read the pipeline result'
+    required: true
+  timeout:
+    description: 'Seconds to wait for the pipeline to finish'
+    required: false
+    default: '1800'
+  poll_interval:
+    description: 'Seconds between status checks'
+    required: false
+    default: '10'
+runs:
+  using: "composite"
+  steps:
+    - name: Trigger GitLab pipeline and wait for the result
+      shell: bash
+      env:
+        COMPOSER_BASE_URL: ${{ inputs.base_url }}
+        COMPOSER_PROJECT_ID: ${{ inputs.project_id }}
+        COMPOSER_TRIGGER_TOKEN: ${{ inputs.trigger_token }}
+        COMPOSER_API_TOKEN: ${{ inputs.api_token }}
+        COMPOSER_TIMEOUT: ${{ inputs.timeout }}
+        COMPOSER_POLL_INTERVAL: ${{ inputs.poll_interval }}
+      run: |
+        set -eu
+
+        api="${COMPOSER_BASE_URL%/}/api/v4/projects/${COMPOSER_PROJECT_ID}"
+        source_repo="git@github.com:${GITHUB_REPOSITORY}.git"
+        timeout="${COMPOSER_TIMEOUT}"
+        interval="${COMPOSER_POLL_INTERVAL}"
+        out="$(mktemp)"
+
+        if [ -z "${COMPOSER_BASE_URL:-}" ] || [ -z "${COMPOSER_PROJECT_ID:-}" ] || [ -z "${COMPOSER_TRIGGER_TOKEN:-}" ] || [ -z "${COMPOSER_API_TOKEN:-}" ]; then
+          echo "ERROR: COMPOSER_BASE_URL, COMPOSER_PROJECT_ID, COMPOSER_TRIGGER_TOKEN and COMPOSER_API_TOKEN must all be set." >&2
+          exit 1
+        fi
+
+        # A trigger token can only start pipelines, so reading the result uses COMPOSER_API_TOKEN (read_api on the target project).
+        # Reads $1 into $out and sets $code to the HTTP status (000 if the request itself failed).
+        fetch() {
+          code="$(curl --silent --output "$out" --write-out '%{http_code}' --header "PRIVATE-TOKEN: ${COMPOSER_API_TOKEN}" "$1" || true)"
+          code="${code:-000}"
+        }
+
+        echo "Triggering a publish of ${source_repo} at ${GITHUB_SHA}"
+        code="$(curl --silent --show-error --output "$out" --write-out '%{http_code}' --request POST \
+          --form "token=${COMPOSER_TRIGGER_TOKEN}" \
+          --form "ref=main" \
+          --form "variables[source_repo]=${source_repo}" \
+          --form "variables[source_commit]=${GITHUB_SHA}" \
+          "${api}/trigger/pipeline" || true)"
+        case "$code" in
+          2[0-9][0-9]) ;;
+          *)
+            echo "ERROR: triggering the publish pipeline failed with HTTP status ${code}. See GitLab for error details." >&2
+            exit 1
+            ;;
+        esac
+
+        pipeline_id="$(jq -r '.id // empty' "$out")"
+        pipeline_url="$(jq -r '.web_url // empty' "$out")"
+        if [ -z "$pipeline_id" ]; then
+          echo "ERROR: the trigger response had no pipeline id. See GitLab for error details." >&2
+          exit 1
+        fi
+        echo "Started pipeline ${pipeline_id}: ${pipeline_url}"
+
+        # Wait for it, so this job passes or fails with the real publish. Transient errors are retried; a rejected token is not.
+        deadline=$(( $(date +%s) + timeout ))
+        last_status=""
+        errors=0
+        while :; do
+          fetch "${api}/pipelines/${pipeline_id}"
+          case "$code" in
+            200)
+              errors=0
+              status="$(jq -r '.status' "$out")"
+              if [ "$status" != "$last_status" ]; then
+                echo "Pipeline ${pipeline_id}: ${status}"
+                last_status="$status"
+              fi
+              case "$status" in
+                success) exit 0 ;;
+                failed|canceled|skipped|manual) break ;;
+              esac
+              ;;
+            401|403|404)
+              echo "ERROR: HTTP ${code} reading pipeline ${pipeline_id}. Check that COMPOSER_API_TOKEN has read_api on the target project." >&2
+              echo "The publish itself was started: ${pipeline_url}" >&2
+              exit 1
+              ;;
+            *)
+              errors=$((errors + 1))
+              echo "Could not read pipeline ${pipeline_id} (HTTP ${code}), attempt ${errors} of 5"
+              if [ "$errors" -ge 5 ]; then
+                echo "ERROR: giving up reading pipeline ${pipeline_id}. It may still finish: ${pipeline_url}" >&2
+                exit 1
+              fi
+              ;;
+          esac
+          if [ "$(date +%s)" -ge "$deadline" ]; then
+            echo "ERROR: pipeline ${pipeline_id} was still '${last_status}' after ${timeout} seconds, not waiting any longer: ${pipeline_url}" >&2
+            exit 1
+          fi
+          sleep "$interval"
+        done
+
+        echo "ERROR: the publish pipeline ${last_status}. See GitLab for error details: ${pipeline_url}" >&2
+        exit 1
