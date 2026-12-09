@@ -474,34 +474,6 @@ jobs:
       cancel-in-progress: true
     runs-on: 'ubuntu-latest'
     services:
-      postgres:
-        image: ${{ matrix.pgsql-ver && format('postgres:{0}', matrix.pgsql-ver) || '' }}
-        env:
-          POSTGRES_USER: 'postgres'
-          POSTGRES_HOST_AUTH_METHOD: 'trust'
-        options: >-
-          --tmpfs /var/lib/postgresql/data
-          --health-cmd pg_isready
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
-        ports:
-          - 5432:5432
-      mariadb:
-        image: ${{ matrix.mariadb-ver && format('mariadb:{0}', matrix.mariadb-ver) || '' }}
-        env:
-          MYSQL_USER: 'root'
-          MYSQL_ALLOW_EMPTY_PASSWORD: "true"
-          MYSQL_CHARACTER_SET_SERVER: "utf8mb4"
-          MYSQL_COLLATION_SERVER: "utf8mb4_unicode_ci"
-        ports:
-          - 3306:3306
-        options: >-
-          --tmpfs /var/lib/mysql
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
       mssql:
         image: ${{ matrix.mssql-ver && format('mcr.microsoft.com/mssql/server:{0}-latest', matrix.mssql-ver) || '' }}
         env:
@@ -518,6 +490,22 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
+      - name: Start database
+        if: ${{ matrix.database == 'pgsql' || matrix.database == 'mariadb' }}
+        run: |
+          # Started in the background, image pull included, so it boots while the plugin is checked out and set up
+          # instead of blocking job initialisation. The data dir is on tmpfs because the database is ephemeral.
+          if [ "${{ matrix.database }}" = "pgsql" ]; then
+            nohup setsid docker run -d --name ci-db -p 5432:5432 --tmpfs /var/lib/postgresql/data \
+              -e POSTGRES_USER=postgres -e POSTGRES_HOST_AUTH_METHOD=trust \
+              postgres:${{ matrix.pgsql-ver }} > /tmp/ci-db-start.log 2>&1 &
+          else
+            nohup setsid docker run -d --name ci-db -p 3306:3306 --tmpfs /var/lib/mysql \
+              -e MYSQL_USER=root -e MYSQL_ALLOW_EMPTY_PASSWORD=true \
+              -e MYSQL_CHARACTER_SET_SERVER=utf8mb4 -e MYSQL_COLLATION_SERVER=utf8mb4_unicode_ci \
+              mariadb:${{ matrix.mariadb-ver }} > /tmp/ci-db-start.log 2>&1 &
+          fi
+        shell: bash
       - name: Check out CI code
         uses: actions/checkout@v3
         with:
@@ -525,8 +513,33 @@ jobs:
           repository: ${{ inputs.internal_workflow_repository }}
           ref: ${{ inputs.internal_workflow_branch }}
           token: ${{ github.token }}
-      - name: Tune DB
+      - name: Run plugin setup
+        uses: ./ci/.github/plugin/setup
+        with:
+          php: ${{ matrix.php }}
+          extra_php_extensions: ${{ inputs.extra_php_extensions }}
+          extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
+          moodle_branch: ${{ matrix.moodle-branch }}
+          database: ${{ matrix.database }}
+      - name: Wait for database and tune it
+        if: ${{ matrix.database == 'pgsql' || matrix.database == 'mariadb' }}
         run: |
+          ready=false
+          for _ in $(seq 1 120); do
+            if [ "${{ matrix.database }}" = "pgsql" ]; then
+              psql -h 127.0.0.1 -U postgres -c "SELECT 1" > /dev/null 2>&1 && ready=true
+            else
+              mysql -h 127.0.0.1 -u root -e "SELECT 1" > /dev/null 2>&1 && ready=true
+            fi
+            $ready && break
+            sleep 0.5
+          done
+          if ! $ready; then
+            echo "::error title=Database::Database did not become ready"
+            cat /tmp/ci-db-start.log || true
+            docker logs ci-db 2>&1 | tail -40 || true
+            exit 1
+          fi
           # The database is ephemeral, so trade durability for speed.
           if [ "${{ matrix.database }}" = "pgsql" ]; then
             psql -h 127.0.0.1 -U postgres -c "ALTER SYSTEM SET fsync = off"
@@ -544,14 +557,6 @@ jobs:
             mysql -h 127.0.0.1 -u root -e "SELECT @@innodb_flush_log_at_trx_commit, @@innodb_buffer_pool_size"
           fi
         shell: bash
-      - name: Run plugin setup
-        uses: ./ci/.github/plugin/setup
-        with:
-          php: ${{ matrix.php }}
-          extra_php_extensions: ${{ inputs.extra_php_extensions }}
-          extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
-          moodle_branch: ${{ matrix.moodle-branch }}
-          database: ${{ matrix.database }}
       - name: Create database and prepare PHPUnit snapshot
         run: |
           START_TS=$(date +%s)
