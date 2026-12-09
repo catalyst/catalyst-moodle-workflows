@@ -372,14 +372,17 @@ jobs:
           extra_php_extensions: ${{ inputs.extra_php_extensions }}
           extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
           moodle_branch: ${{ needs.prepare_matrix.outputs.highest_moodle_branch }}
+      - name: Start static checks summary
+        run: echo '### Static checks' >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
       # Every check runs even if an earlier one failed, so one push shows all the problems.
       - name: Run phplint
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.disable_phplint != true }}
-        run: moodle-plugin-ci phplint ./plugin
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" phplint phplint moodle-plugin-ci phplint ./plugin'
         shell: bash
       - name: Run codechecker
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.disable_phpcs != true }}
-        run: moodle-plugin-ci codechecker --max-warnings=${{ inputs.codechecker_max_warnings }} ./plugin
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" codechecker codechecker moodle-plugin-ci codechecker --max-warnings=${{ inputs.codechecker_max_warnings }} ./plugin'
         shell: bash
       - name: Install PHPCompatibility
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.disable_phpcs != true }}
@@ -402,19 +405,19 @@ jobs:
         shell: bash
       - name: Run validate
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.disable_ci_validate != true }}
-        run: moodle-plugin-ci validate
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" validate other moodle-plugin-ci validate'
         shell: bash
       - name: Run savepoints
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: moodle-plugin-ci savepoints ./plugin
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" savepoints other moodle-plugin-ci savepoints ./plugin'
         shell: bash
       - name: Run mustache
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.disable_mustache != true }}
-        run: moodle-plugin-ci mustache
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" mustache other moodle-plugin-ci mustache'
         shell: bash
       - name: Run phpmd
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.enable_phpmd == true }}
-        run: moodle-plugin-ci phpmd ./plugin
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" phpmd other moodle-plugin-ci phpmd ./plugin'
         shell: bash
       - name: Run phpdoc
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.disable_phpdoc != true }}
