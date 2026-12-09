@@ -230,12 +230,7 @@ jobs:
           files: |
             version.php
           since_last_remote_commit: "true"
-      - name: Install PHP
-        uses: shivammathur/setup-php@9e72090525849c5e82e596468b86eb55e9cc5401 # v2.32.0
-        with:
-          php-version: '8.1'
-          coverage: none
-          # extensions: yaml # FYI: makes the workflow very slow
+      # Uses the PHP preinstalled on the runner image; setup-php costs ~2s for no benefit here.
       - name: Determine test requirements and plugin info
         id: parse-version
         run: |
