@@ -719,10 +719,10 @@ jobs:
           echo "Create database and prepare PHPUnit snapshot took $((END_TS - START_TS))s"
         shell: bash
       - name: Restore PHPUnit snapshot
-        run: php "$PHPUNIT_UTIL" --restore=ci-phpunit
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/group-run.sh" "util.php --restore" php "$PHPUNIT_UTIL" --restore=ci-phpunit'
         shell: bash
       - name: Upgrade PHPUnit site
-        run: php "$PHPUNIT_UTIL" --upgrade
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/group-run.sh" "util.php --upgrade" php "$PHPUNIT_UTIL" --upgrade'
         shell: bash
       - name: Run plugin unit tests
         working-directory: moodle
@@ -730,7 +730,8 @@ jobs:
           # util.php --buildconfig is slow (scans every plugin), so build a config with only this plugin's suites.
           # One phpunit run covers the plugin and its subplugins so Moodle's bootstrap is only paid once.
           "${GITHUB_WORKSPACE}/ci/.github/scripts/phpunit-plugin-config.sh" "${PLUGIN_DIR}" phpunit-ci.xml
-          vendor/bin/phpunit --configuration phpunit-ci.xml --testsuite plugin_ci --fail-on-risky --disallow-test-output
+          "${GITHUB_WORKSPACE}/ci/.github/scripts/run-phpunit.sh" "Plugin unit tests" \
+            --configuration phpunit-ci.xml --testsuite plugin_ci --fail-on-risky --disallow-test-output
         shell: bash
       - name: Run privacy unit tests
         working-directory: moodle
@@ -738,7 +739,10 @@ jobs:
           # Data sets of the privacy provider tests are keyed by component; include subplugins.
           COMPONENTS=$(find "${PLUGIN_DIR}" -name version.php -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/tests/*' -print0 \
             | xargs -0 sed -nE "s/^\s*\\\$plugin->component\s*=\s*['\"]([a-z0-9_]+)['\"].*/\1/p" | sort -u | paste -sd'|')
-          vendor/bin/phpunit --configuration phpunit-ci.xml --fail-on-risky --disallow-test-output --testsuite core_privacy_testsuite --group plugin_checks --filter "/\"(${COMPONENTS})\"/"
+          echo "::notice title=Privacy components::${COMPONENTS//|/, }"
+          "${GITHUB_WORKSPACE}/ci/.github/scripts/run-phpunit.sh" "Privacy unit tests" \
+            --configuration phpunit-ci.xml --fail-on-risky --disallow-test-output \
+            --testsuite core_privacy_testsuite --group plugin_checks --filter "/\"(${COMPONENTS})\"/"
         shell: bash
   behat:
     name: ${{ matrix.moodle-branch-short }} - behat - php${{ matrix.php }} - ${{ matrix.database }}

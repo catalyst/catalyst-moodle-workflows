@@ -13,7 +13,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 import os, random, re, sys
 dirs = [line.strip() for line in sys.stdin if line.strip()]
 if not dirs:
-    sys.exit("No tests directories found")
+    print("::error title=PHPUnit config::No tests directories found for the plugin")
+    sys.exit(1)
 suite = "    <testsuite name=\"plugin_ci\">\n"
 for d in dirs:
     suite += "      <directory suffix=\"_test.php\">%s</directory>\n" % d
