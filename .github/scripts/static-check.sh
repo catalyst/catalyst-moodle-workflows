@@ -12,7 +12,8 @@ output="$(mktemp)"
 
 echo "::group::${title}"
 start=$(date +%s)
-"$@" 2>&1 | tee "$output"
+# Some tools (eslint under grunt) print their own ::error lines without a usable file, so defuse them; we annotate ourselves.
+"$@" 2>&1 | sed -u -E 's/^::(error|warning|notice)/[\1]/' | tee "$output"
 status=${PIPESTATUS[0]}
 elapsed=$(($(date +%s) - start))
 echo "::endgroup::"
