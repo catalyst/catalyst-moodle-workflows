@@ -88,13 +88,17 @@ function container_image_name($moodle_branch, $php) {
 
 // Read env var to see if we should run mssql.
 $enableMssql = !empty($_SERVER['enable_mssql']) && $_SERVER['enable_mssql'] !== 'false';
+$testDatabases = preg_split('/\s+/', trim($_SERVER['test_databases'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
 
-$preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin, $updates, $matrix, $enableMssql) {
+$preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin, $updates, $matrix, $enableMssql, $testDatabases) {
 
     if (!isset($entry)) {
         return false;
     }
     if (($entry['database'] ?? '') === 'mssql' && !$enableMssql) {
+        return false;
+    }
+    if ($testDatabases !== [] && !in_array($entry['database'] ?? '', $testDatabases, true)) {
         return false;
     }
 
@@ -190,6 +194,12 @@ $preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin,
     return false;
 });
 
+// Fail when an explicit database filter leaves no matrix entries,
+// rather than silently skipping the test jobs.
+if ($testDatabases !== [] && $preparedMatrix === []) {
+    fwrite(STDERR, "No CI matrix entries match test_databases and the other filters.\n");
+    exit(1);
+}
 
 // Add container image name and short branch name to each entry
 $finalMatrix = array_map(function($entry) {
