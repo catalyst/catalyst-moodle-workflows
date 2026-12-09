@@ -710,17 +710,20 @@ jobs:
           END_TS=$(date +%s)
           echo "Create database and restore PHPUnit snapshot took $((END_TS - START_TS))s"
         shell: bash
-      - name: Run phpunit
+      - name: Run plugin unit tests
         working-directory: moodle
         run: |
-          while read -r dir; do
-            echo "::group::Unit tests: ${dir}"
-            vendor/bin/phpunit --fail-on-risky --disallow-test-output --test-suffix=_test.php "${dir}"
-            echo "::endgroup::"
-          done < <("${GITHUB_WORKSPACE}/ci/.github/scripts/phpunit-test-dirs.sh" "${PLUGIN_DIR}")
-          echo "::group::Privacy unit tests"
-          vendor/bin/phpunit --fail-on-risky --disallow-test-output --testsuite core_privacy_testsuite --filter thirdparty_providers_compliant
-          echo "::endgroup::"
+          # One phpunit run covering the plugin and its subplugins so Moodle's bootstrap is only paid once.
+          "${GITHUB_WORKSPACE}/ci/.github/scripts/phpunit-plugin-config.sh" "${PLUGIN_DIR}" phpunit-plugin.xml
+          vendor/bin/phpunit --configuration phpunit-plugin.xml --fail-on-risky --disallow-test-output
+        shell: bash
+      - name: Run privacy unit tests
+        working-directory: moodle
+        run: |
+          # Data sets of the privacy provider tests are keyed by component; include subplugins.
+          COMPONENTS=$(find "${PLUGIN_DIR}" -name version.php -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/tests/*' -print0 \
+            | xargs -0 sed -nE "s/^\s*\\\$plugin->component\s*=\s*['\"]([a-z0-9_]+)['\"].*/\1/p" | sort -u | paste -sd'|')
+          vendor/bin/phpunit --fail-on-risky --disallow-test-output --testsuite core_privacy_testsuite --group plugin_checks --filter "/\"(${COMPONENTS})\"/"
         shell: bash
   behat:
     name: ${{ matrix.moodle-branch-short }} - behat - php${{ matrix.php }} - ${{ matrix.database }}
