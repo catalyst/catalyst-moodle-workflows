@@ -127,40 +127,9 @@ on:
         required: false
 
 jobs:
-  pre_job:
-   name: check if job needs to run
-   runs-on: ubuntu-latest
-   # Map a step output to a job output
-   outputs:
-     should_skip: ${{ steps.eligibility.outputs.should_skip }}
-     composer_publish_eligible: ${{ steps.eligibility.outputs.composer_publish_eligible }}
-   steps:
-     - id: eligibility
-       name: Check branch/event eligibility
-       env:
-         EVENT_NAME: ${{ github.event_name }}
-         REF_PROTECTED: ${{ github.ref_protected }}
-         REF_TYPE: ${{ github.ref_type }}
-         REF_NAME: ${{ github.ref_name }}
-       run: |
-         should_skip=true
-         composer_publish_eligible=false
-
-         if [[ "${EVENT_NAME}" == "pull_request" || ( "${EVENT_NAME}" == "push" && "${REF_PROTECTED}" == "true" ) ]]; then
-           should_skip=false
-         fi
-
-         if [[ "${EVENT_NAME}" == "push" && "${REF_TYPE}" == "branch" && "${REF_PROTECTED}" == "true" ]]; then
-           case "${REF_NAME}" in
-             MOODLE_*_STABLE|*-catalyst) composer_publish_eligible=true ;;
-           esac
-         fi
-
-         echo "should_skip=${should_skip}" >> "${GITHUB_OUTPUT}"
-         echo "composer_publish_eligible=${composer_publish_eligible}" >> "${GITHUB_OUTPUT}"
   prepare_matrix:
-    needs: pre_job
-    if: needs.pre_job.outputs.should_skip != 'true'
+    # Only PRs and pushes to protected branches run CI. Every other job depends on this one, so they skip with it.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_protected)
     name: prepare test matrix
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.moodle_branches }}-${{ inputs.extra_plugin_runners }}
@@ -246,9 +215,7 @@ jobs:
 
   version_bump_check:
     name: Enforce version bump on PRs
-    needs: pre_job
     if: |
-      needs.pre_job.outputs.should_skip != 'true' &&
       github.event_name == 'pull_request' &&
       inputs.disable_version_bump_check != true &&
       ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
@@ -346,7 +313,6 @@ jobs:
 
   static:
     name: Static checks
-    if: needs.pre_job.outputs.should_skip != 'true'
     runs-on: ubuntu-latest
     needs: prepare_matrix
     steps:
@@ -433,7 +399,6 @@ jobs:
           echo "phpdoc checks - OK"
         shell: bash
   grunt:
-    if: needs.pre_job.outputs.should_skip != 'true'
     runs-on: ubuntu-latest
     needs: prepare_matrix
     steps:
@@ -463,7 +428,7 @@ jobs:
   phpunit:
     name: ${{ matrix.moodle-branch-short }} - phpunit - php${{ matrix.php }} - ${{ matrix.database }}
     needs: prepare_matrix
-    if: needs.pre_job.outputs.should_skip != 'true' && fromJson(needs.prepare_matrix.outputs.phpunit_matrix).include[0] != null
+    if: needs.prepare_matrix.result == 'success' && fromJson(needs.prepare_matrix.outputs.phpunit_matrix).include[0] != null
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare_matrix.outputs.phpunit_matrix) }}
@@ -639,7 +604,7 @@ jobs:
   behat:
     name: ${{ matrix.moodle-branch-short }} - behat - php${{ matrix.php }} - ${{ matrix.database }}
     needs: prepare_matrix
-    if: needs.pre_job.outputs.should_skip != 'true' && fromJson(needs.prepare_matrix.outputs.behat_matrix).include[0] != null
+    if: needs.prepare_matrix.result == 'success' && fromJson(needs.prepare_matrix.outputs.behat_matrix).include[0] != null
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare_matrix.outputs.behat_matrix) }}
@@ -828,7 +793,6 @@ jobs:
   prepare_release:
     name: Prepare plugin release
     needs:
-      - pre_job
       - prepare_matrix
       - phpunit
       - behat
@@ -850,7 +814,6 @@ jobs:
       always() &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') &&
-      needs.pre_job.outputs.should_skip != 'true' &&
       needs.prepare_matrix.outputs.release_required == 'true' &&
       inputs.disable_release == false &&
       inputs.enable_release == true
@@ -900,14 +863,12 @@ jobs:
         env:
           ENABLE_RELEASE: ${{ inputs.enable_release }}
           RELEASE_REQUIRED: ${{ needs.prepare_matrix.outputs.release_required }}
-          SHOULD_SKIP: ${{ needs.pre_job.outputs.should_skip }}
           RELEASE_MODE: ${{ steps.release-info.outputs.release_mode }}
           TAG: ${{ steps.release-info.outputs.tag }}
           NEEDS_RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "DEBUG enable_release=${ENABLE_RELEASE}"
           echo "DEBUG release_required=${RELEASE_REQUIRED}"
-          echo "DEBUG should_skip=${SHOULD_SKIP}"
           echo "DEBUG release_mode=${RELEASE_MODE}"
           echo "DEBUG tag=${TAG}"
           echo "DEBUG needs results:"
@@ -976,7 +937,6 @@ jobs:
   composer_publish:
     name: Trigger GitLab pipeline
     needs:
-      - pre_job
       - prepare_matrix
       - phpunit
       - behat
@@ -986,8 +946,13 @@ jobs:
       always() &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') &&
-      needs.pre_job.outputs.should_skip != 'true' &&
-      needs.pre_job.outputs.composer_publish_eligible == 'true' &&
+      github.event_name == 'push' &&
+      github.ref_type == 'branch' &&
+      github.ref_protected &&
+      (
+        (startsWith(github.ref_name, 'MOODLE_') && endsWith(github.ref_name, '_STABLE')) ||
+        endsWith(github.ref_name, '-catalyst')
+      ) &&
       inputs.enable_composer_publish == true
     runs-on: ubuntu-latest
     steps:
