@@ -21,9 +21,12 @@ if [ "$status" -eq 0 ]; then
   result="✅ pass"
 else
   result="❌ fail"
-  python3 "$(dirname "$0")/static-annotate.py" "$title" "$tool" "$output" || true
+  # GitHub caps errors at 10 per step and the runner already adds one for the exit code, so only add ours if the
+  # annotator found nothing to point at.
+  if ! python3 "$(dirname "$0")/static-annotate.py" "$title" "$tool" "$output"; then
+    echo "::error title=${title}::Failed with exit code ${status}"
+  fi
   tail -n 30 "$output"
-  echo "::error title=${title}::Failed with exit code ${status}"
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   echo "- ${result} **${title}** (${elapsed}s)" >>"$GITHUB_STEP_SUMMARY"

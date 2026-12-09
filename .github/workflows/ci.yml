@@ -422,8 +422,7 @@ jobs:
         shell: bash
       - name: Run grunt
         if: ${{ inputs.disable_grunt != true }}
-        run: |
-          moodle-plugin-ci grunt
+        run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" grunt grunt moodle-plugin-ci grunt'
         shell: bash
   phpunit:
     name: ${{ matrix.moodle-branch-short }} - phpunit - php${{ matrix.php }} - ${{ matrix.database }}
