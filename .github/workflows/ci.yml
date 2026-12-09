@@ -197,7 +197,6 @@ jobs:
           ) }}
 
           echo "::set-output name=publishable::$publishable"
-      - uses: actions/checkout@v3
       - name: Check out CI code
         uses: actions/checkout@v3
         with:
@@ -205,6 +204,9 @@ jobs:
           repository: ${{ inputs.internal_workflow_repository }}
           ref: ${{ inputs.internal_workflow_branch }}
           token: ${{ github.token }}
+          sparse-checkout: |
+            .github/actions
+            vendor
       - name: Fetch latest Moodle updates cache
         run: |
           # Download the weekly-refreshed cache from the caches branch.
