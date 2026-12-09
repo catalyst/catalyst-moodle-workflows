@@ -110,6 +110,10 @@ on:
         description: 'Skip a workflow run if the same workflow is already running. See: https://github.com/fkirc/skip-duplicate-actions?tab=readme-ov-file#concurrent_skipping'
         type: string
         default: 'same_content_newer'
+      test_databases:
+        description: 'Space-separated database types to test, e.g. pgsql mariadb. Empty preserves the default matrix.'
+        type: string
+        default: ''
     secrets:
       MOODLE_MARKETPLACE_TOKEN:
         required: false
@@ -244,6 +248,7 @@ jobs:
           enable_mssql: ${{ inputs.enable_mssql }}
           filter: ${{ inputs.moodle_branches }}
           min_php: ${{ inputs.min_php }}
+          test_databases: ${{ inputs.test_databases }}
 
   version_bump_check:
     name: Enforce version bump on PRs
