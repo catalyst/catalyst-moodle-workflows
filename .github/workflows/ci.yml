@@ -419,7 +419,7 @@ jobs:
           moodle_branch: ${{ needs.prepare_matrix.outputs.highest_moodle_branch }}
       - name: Cache Moodle node dependencies
         id: node_cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             moodle/node_modules
@@ -429,6 +429,14 @@ jobs:
         if: steps.node_cache.outputs.cache-hit != 'true'
         run: npm ci --prefix $MOODLE_DIR --prefer-offline --no-audit --no-fund
         shell: bash
+      - name: Save Moodle node dependencies
+        if: steps.node_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            moodle/node_modules
+            ~/.npm
+          key: node-${{ runner.os }}-${{ hashFiles('moodle/npm-shrinkwrap.json') }}
       - name: Run grunt
         if: ${{ inputs.disable_grunt != true }}
         run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/static-check.sh" grunt grunt moodle-plugin-ci grunt'
