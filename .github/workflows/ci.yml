@@ -328,6 +328,13 @@ jobs:
     runs-on: ubuntu-latest
     needs: prepare_matrix
     steps:
+      - name: Pre-pull snapshot image
+        run: |
+          # The plugin setup pulls this same image later. Starting now overlaps the download with checkout and setup-php.
+          IMAGE="ghcr.io/catalyst/snapshot-${{ needs.prepare_matrix.outputs.highest_moodle_branch }}-mariadb"
+          IMAGE="${IMAGE//_/-}"
+          nohup setsid docker pull "${IMAGE,,}:latest" > /tmp/snapshot-pull.log 2>&1 &
+        shell: bash
       - name: Check out CI code
         uses: actions/checkout@v3
         with:
@@ -414,6 +421,13 @@ jobs:
     runs-on: ubuntu-latest
     needs: prepare_matrix
     steps:
+      - name: Pre-pull snapshot image
+        run: |
+          # The plugin setup pulls this same image later. Starting now overlaps the download with checkout and setup-php.
+          IMAGE="ghcr.io/catalyst/snapshot-${{ needs.prepare_matrix.outputs.highest_moodle_branch }}-mariadb"
+          IMAGE="${IMAGE//_/-}"
+          nohup setsid docker pull "${IMAGE,,}:latest" > /tmp/snapshot-pull.log 2>&1 &
+        shell: bash
       - name: Check out CI code
         uses: actions/checkout@v3
         with:
