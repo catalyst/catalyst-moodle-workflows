@@ -483,6 +483,13 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
+      - name: Pre-pull snapshot image
+        run: |
+          # The plugin setup pulls this same image later. Starting now overlaps the download with checkout and setup-php.
+          IMAGE="ghcr.io/catalyst/snapshot-${{ matrix.moodle-branch }}-${{ matrix.database || 'mariadb' }}"
+          IMAGE="${IMAGE//_/-}"
+          nohup setsid docker pull "${IMAGE,,}:latest" > /tmp/snapshot-pull.log 2>&1 &
+        shell: bash
       - name: Start database
         if: ${{ matrix.database == 'pgsql' || matrix.database == 'mariadb' }}
         run: |
