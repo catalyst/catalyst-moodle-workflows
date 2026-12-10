@@ -424,7 +424,7 @@ jobs:
           path: |
             moodle/node_modules
             ~/.npm
-          key: node-${{ runner.os }}-${{ hashFiles('moodle/package-lock.json') }}
+          key: node-${{ runner.os }}-${{ hashFiles('moodle/npm-shrinkwrap.json') }}
       - name: Install Moodle node dependencies
         if: steps.node_cache.outputs.cache-hit != 'true'
         run: npm ci --prefix $MOODLE_DIR --prefer-offline --no-audit --no-fund
