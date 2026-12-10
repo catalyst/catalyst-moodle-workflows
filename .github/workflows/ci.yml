@@ -504,6 +504,11 @@ jobs:
           IMAGE="${IMAGE//_/-}"
           nohup setsid docker pull "${IMAGE,,}:latest" > /tmp/snapshot-pull.log 2>&1 &
         shell: bash
+      - name: Generate en_AU locale
+        run: |
+          # PHPUnit depends on the en_AU.UTF-8 locale; generated in the background, awaited before the DB is prepared.
+          nohup setsid sudo locale-gen en_AU.UTF-8 > /tmp/locale-gen.log 2>&1 &
+        shell: bash
       - name: Start database
         if: ${{ matrix.database == 'pgsql' || matrix.database == 'mariadb' }}
         run: |
@@ -535,6 +540,18 @@ jobs:
           extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
           moodle_branch: ${{ matrix.moodle-branch }}
           database: ${{ matrix.database }}
+          skip_locale: 'true'
+      - name: Wait for locale
+        run: |
+          # Let the background locale-gen finish (it is a script, so pgrep -x matches its name, not this step), then
+          # generate it only if it is still missing.
+          while pgrep -x locale-gen > /dev/null; do sleep 0.2; done
+          if ! locale -a | grep -qi '^en_AU\.utf-\?8$'; then
+            echo "::warning title=Locale::Background locale-gen did not produce en_AU.UTF-8, generating it now"
+            cat /tmp/locale-gen.log || true
+            sudo locale-gen en_AU.UTF-8
+          fi
+        shell: bash
       - name: Wait for database and tune it
         if: ${{ matrix.database == 'pgsql' || matrix.database == 'mariadb' }}
         run: |

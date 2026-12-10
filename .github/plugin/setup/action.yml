@@ -18,6 +18,10 @@ inputs:
     description: 'Database type (e.g. pgsql, mariadb). Leave empty to skip installation.'
     required: false
     default: ''
+  skip_locale:
+    description: 'Set to true if the caller generates the en_AU.UTF-8 locale itself (e.g. in the background).'
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -94,6 +98,8 @@ runs:
       shell: bash
 
     - name: Generate en_AU locale
+      # Only PHPUnit and Behat need it, which are the jobs that pass a database.
+      if: ${{ inputs.database != '' && inputs.skip_locale != 'true' }}
       run: |
         START_TS=$(date +%s)
         # PHPUnit depends on en_AU.UTF-8 locale
