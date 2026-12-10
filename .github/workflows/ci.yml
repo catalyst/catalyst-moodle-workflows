@@ -128,8 +128,20 @@ on:
 
 jobs:
   prepare_matrix:
-    # Only PRs and pushes to protected branches run CI. Every other job depends on this one, so they skip with it.
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_protected)
+    # Only PRs, and pushes to protected or release-named branches, run CI. Other pushes would duplicate the PR run.
+    # Every other job depends on this one, so they skip with it.
+    if: |
+      github.event_name == 'pull_request' ||
+      (
+        github.event_name == 'push' &&
+        (
+          github.ref_protected ||
+          (startsWith(github.ref_name, 'MOODLE_') && endsWith(github.ref_name, '_STABLE')) ||
+          endsWith(github.ref_name, '-catalyst') ||
+          github.ref_name == 'main' ||
+          github.ref_name == 'master'
+        )
+      )
     name: prepare test matrix
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.moodle_branches }}-${{ inputs.extra_plugin_runners }}
