@@ -17,11 +17,6 @@ include:
   - { moodle-branch: 'MOODLE_502_STABLE', php: '8.3', node: '22', mariadb-ver: '10.11', database: 'mariadb' }
   - { moodle-branch: 'MOODLE_502_STABLE', php: '8.3', node: '22', pgsql-ver: '16', database: 'pgsql' }
   - { moodle-branch: 'MOODLE_502_STABLE', php: '8.3', node: '22', mssql-ver: '2019', database: 'mssql' }
-  # Test limited variants of 5.1
-  - { moodle-branch: 'MOODLE_501_STABLE', php: '8.4', node: '22', mariadb-ver: '10.11', database: 'mariadb' }
-  - { moodle-branch: 'MOODLE_501_STABLE', php: '8.2', node: '22', pgsql-ver: '15', database: 'pgsql' }
-  - { moodle-branch: 'MOODLE_501_STABLE', php: '8.4', node: '22', mssql-ver: '2017', database: 'mssql' }
-  - { moodle-branch: 'MOODLE_501_STABLE', php: '8.2', node: '22', mssql-ver: '2017', database: 'mssql' }
   # Test all variants of 4.5. (LTS).
   - { moodle-branch: 'MOODLE_405_STABLE', php: '8.3', node: '22', mariadb-ver: '10.6', database: 'mariadb' }
   - { moodle-branch: 'MOODLE_405_STABLE', php: '8.3', node: '22', pgsql-ver: '13', database: 'pgsql' }

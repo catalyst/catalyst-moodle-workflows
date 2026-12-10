@@ -90,7 +90,50 @@ function container_image_name($moodle_branch, $php) {
 $enableMssql = !empty($_SERVER['enable_mssql']) && $_SERVER['enable_mssql'] !== 'false';
 $testDatabases = preg_split('/\s+/', trim($_SERVER['test_databases'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
 
-$preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin, $updates, $matrix, $enableMssql, $testDatabases) {
+// Resolve a fixed support range ($plugin->supported) against the stable branches that exist in the matrix. The lowest
+// and highest ends of the range always map to a tested branch: an end with no matrix entry (e.g. a retired 5.1) is
+// rounded up to the next newer stable, and an end beyond every stable means the dev branch (main) is tested.
+//
+// Examples, with matrix stables 401, 405, 502 and 503:
+//   supported = [501, 501]  ->  502
+//   supported = [401, 501]  ->  401, 405, 502
+//   supported = [405, 501]  ->  405, 502
+//   supported = [405, 503]  ->  405, 502, 503
+//   supported = [501, 600]  ->  502, 503, main
+//   supported = [502, 502]  ->  502 (an exact match stays exact; same for [401, 401])
+//   supported = [700, 800]  ->  main
+$supportedVersions = null;
+$supportedIncludesMain = false;
+if (!empty($plugin->supported)) {
+    [$lower, $upper] = array_map('intval', $plugin->supported);
+    $stableVersions = [];
+    foreach ($matrix['include'] as $row) {
+        if (isset($row) && preg_match('/^MOODLE_(\d+)_STABLE$/', $row['moodle-branch'], $m)) {
+            $stableVersions[(int) $m[1]] = true;
+        }
+    }
+    $stableVersions = array_keys($stableVersions);
+    sort($stableVersions);
+
+    $supportedVersions = array_filter($stableVersions, fn($v) => $lower <= $v && $v <= $upper);
+    foreach (array_unique([$lower, $upper]) as $end) {
+        if (in_array($end, $stableVersions, true)) {
+            continue;
+        }
+        $newer = array_values(array_filter($stableVersions, fn($v) => $v > $end));
+        if ($newer === []) {
+            $supportedIncludesMain = true;
+        } else {
+            echo "Supported version $end is not in the matrix, testing $newer[0] instead." . PHP_EOL;
+            $supportedVersions[] = $newer[0];
+        }
+    }
+    if ($stableVersions === [] || $upper > max($stableVersions)) {
+        $supportedIncludesMain = true;
+    }
+}
+
+$preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin, $updates, $matrix, $enableMssql, $testDatabases, $supportedVersions, $supportedIncludesMain) {
 
     if (!isset($entry)) {
         return false;
@@ -137,38 +180,12 @@ $preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin,
         return false;
     }
 
-    // If a fixed support range is set, use this. This dynamically includes the necessary branches based on the range provided.
-    if (!empty($plugin->supported)) {
-        [$lower, $upper] = $plugin->supported;
-        // If within permitted ranges, e.g. 36 is between [35, 39], include it.
-        if ($lower <= $coreVersion && $coreVersion <= $upper) {
-            return true;
-        }
-
-        // If this iteration is on main, check if the upper supported value implies main should be tested or not.
-        // e.g. for [35, 500], 500 doesn't exist as a included matrix entry, so treat it like 'main'.
+    // If a fixed support range is set, use the branches resolved from it above.
+    if ($supportedVersions !== null) {
         if ($entry['moodle-branch'] === 'main') {
-            // If the upper range does NOT exist in the matrix, then assume the user wants the main to be tested.
-            $exists = false;
-            foreach ($matrix['include'] as $row) {
-                if (!isset($row)) continue; // Skip nulls.
-                $currentVersion = preg_replace(
-                    $re,
-                    $subst,
-                    $row['moodle-branch'],
-                ); // e.g. 39, 310, 311, 400, etc.
-                if ($currentVersion == $upper) {
-                    $exists = true;
-                    break;
-                }
-            }
-            if (!$exists) {
-                return true;
-            }
+            return $supportedIncludesMain;
         }
-
-        // For everything else, exclude it, since $plugin->supported implies a closed range.
-        return false;
+        return in_array((int) $coreVersion, $supportedVersions, true);
     }
 
     // If that hasn't been provided either, it should fallback and do a
