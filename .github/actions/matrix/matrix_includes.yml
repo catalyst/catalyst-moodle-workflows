@@ -1,6 +1,6 @@
 include:
   # Always include main (issue #18) - disable-able by config by setting 'disable_master' to true
-  - {moodle-branch: 'main', php: '8.4', node: '22', pgsql-ver: '17', database: 'pgsql'}
+  - {moodle-branch: 'main', php: '8.5', node: '22', pgsql-ver: '17', database: 'pgsql'}
   - {moodle-branch: 'main', php: '8.4', node: '22', mssql-ver: '2019', database: 'mssql'}
 
   # Test all variants of 5.3 (LTS)

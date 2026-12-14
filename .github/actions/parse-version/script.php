@@ -90,19 +90,7 @@ function container_image_name($moodle_branch, $php) {
 $enableMssql = !empty($_SERVER['enable_mssql']) && $_SERVER['enable_mssql'] !== 'false';
 $testDatabases = preg_split('/\s+/', trim($_SERVER['test_databases'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
 
-// Resolve a fixed support range ($plugin->supported) against the stable branches that exist in the matrix. The range
-// is closed: only the branches inside it are tested, and an end with no matrix entry (e.g. a retired 5.0) is never
-// rounded up to a newer branch. The dev branch (main) is tested only when the upper end is beyond every branch in the
-// matrix. A range containing no branch in the matrix therefore tests nothing.
-//
-// Examples, with matrix branches 401, 405, 502 and 503:
-//   supported = [405, 500]  ->  405
-//   supported = [401, 501]  ->  401, 405
-//   supported = [405, 503]  ->  405, 502, 503
-//   supported = [501, 501]  ->  nothing
-//   supported = [501, 600]  ->  502, 503, main
-//   supported = [502, 502]  ->  502
-//   supported = [700, 800]  ->  main
+//Resolve versions. See `tests/ParseVersionTest.php` for a hard-coded example of how the supported versions are determined.
 $supportedVersions = null;
 $supportedIncludesMain = false;
 if (!empty($plugin->supported)) {
