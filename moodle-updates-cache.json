@@ -2,8 +2,8 @@
     "status": "OK",
     "provider": "https://download.moodle.org/api/1.3/updates.php",
     "apiver": "1.3",
-    "timegenerated": 1796623919,
-    "ticket": "JUM5JTkxMiVGODglODklMjkuJUU2JTk1JThEJTg3JUIxJTYwJTE5JUUxJTE5JUM4JTk0JUZCJTAzbiU5QSU3RXglQjglQUQlMThqJUZBJTI4VSU4REUlMUIlODUlN0IlOEMlODlM",
+    "timegenerated": 1797251127,
+    "ticket": "JUM5JTkxNyVGQSUzQyU4NyUyQ3glQjclOUMlOEMlRDQlRTAlM0MlMTclQjMlMUElOUIlOUElQUFfYSU5RHMlN0MlQjAlQUNDZyVGRSU3QyUwQyVERUIlMUIlODUlN0IlOEMlODlM",
     "forbranch": "3.8",
     "forversion": "0.0",
     "updates": {
@@ -537,25 +537,25 @@
                 }
             },
             {
-                "version": 2026042006,
-                "release": "5.2.6 (Build: 20261207)",
+                "version": 2026042006.01,
+                "release": "5.2.6+ (Build: 20261208)",
                 "branch": "5.02",
                 "maturity": 200,
                 "date": 1796368299,
                 "url": "https://download.moodle.org",
-                "download": "https://download.moodle.org/download.php/direct/stable502/moodle-5.2.6.zip",
+                "download": "https://download.moodle.org/download.php/direct/stable502/moodle-latest-502.zip",
                 "norelease_index_info": {
-                    "version": "5.2.5+",
+                    "version": "5.2.6+",
                     "branch": "MOODLE_502_STABLE",
-                    "githash": "1ba79d27395",
-                    "date": 1796306425,
+                    "githash": "7b9d4dc356d",
+                    "date": 1796692522,
                     "zip": {
-                        "size": 144247583,
+                        "size": 144247968,
                         "md5": true,
                         "sha256": true
                     },
                     "tgz": {
-                        "size": 89899443,
+                        "size": 89905272,
                         "md5": true,
                         "sha256": true
                     }
@@ -577,29 +577,29 @@
                     }
                 },
                 "windows": {
-                    "size": 285708839
+                    "size": 285711811
                 }
             },
             {
-                "version": 2026100502,
-                "release": "5.3.2 (Build: 20261207)",
+                "version": 2026100502.01,
+                "release": "5.3.2+ (Build: 20261208)",
                 "branch": "5.03",
                 "maturity": 200,
                 "date": 1796368268,
                 "url": "https://download.moodle.org",
-                "download": "https://download.moodle.org/download.php/direct/stable503/moodle-5.3.2.zip",
+                "download": "https://download.moodle.org/download.php/direct/stable503/moodle-latest-503.zip",
                 "norelease_index_info": {
-                    "version": "5.3.1+",
+                    "version": "5.3.2+",
                     "branch": "MOODLE_503_STABLE",
-                    "githash": "5fdb0b5b1ab",
-                    "date": 1796306629,
+                    "githash": "31c2114d7d7",
+                    "date": 1796692498,
                     "zip": {
-                        "size": 157977840,
+                        "size": 157976305,
                         "md5": true,
                         "sha256": true
                     },
                     "tgz": {
-                        "size": 98236310,
+                        "size": 98241625,
                         "md5": true,
                         "sha256": true
                     }
@@ -621,35 +621,35 @@
                     }
                 },
                 "windows": {
-                    "size": 297727808
+                    "size": 297730778
                 }
             },
             {
-                "version": 2026120300,
-                "release": "6.0dev (Build: 20261203)",
+                "version": 2026120800,
+                "release": "6.0dev (Build: 20261208)",
                 "branch": "6.00",
                 "maturity": 50,
-                "date": 1796306359,
+                "date": 1796699002,
                 "url": "https://download.moodle.org",
                 "download": "https://download.moodle.org/download.php/direct/moodle/moodle-latest.zip",
                 "norelease_index_info": {
                     "version": "6.0dev",
                     "branch": "main",
-                    "githash": "5e563793027",
-                    "date": 1796306359,
+                    "githash": "f9d73c4aefc",
+                    "date": 1796699002,
                     "zip": {
-                        "size": 160571911,
+                        "size": 160792398,
                         "md5": true,
                         "sha256": true
                     },
                     "tgz": {
-                        "size": 100076225,
+                        "size": 100235470,
                         "md5": true,
                         "sha256": true
                     }
                 },
                 "windows": {
-                    "size": 300079782
+                    "size": 300113018
                 }
             }
         ]
