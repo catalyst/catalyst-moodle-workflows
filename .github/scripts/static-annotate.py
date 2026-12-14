@@ -8,7 +8,6 @@ import re
 import sys
 
 MAX_ANNOTATIONS = 10
-MAX_SUMMARY_LINES = 25
 PLUGIN_PATH = re.compile(r'/plugin/(.+)$')
 
 
@@ -106,8 +105,12 @@ def main():
                 grouped[key][1] = 'ERROR'
         else:
             grouped[key] = [[message], level]
+    # Never show a partial list: if any level would exceed the cap, skip annotations and rely on the full output below.
+    levels = [level for _, level in grouped.values()]
+    if levels.count('ERROR') > MAX_ANNOTATIONS or levels.count('WARNING') > MAX_ANNOTATIONS:
+        grouped = {}
     emitted = 0
-    for (filename, line), (messages, level) in list(grouped.items())[:MAX_ANNOTATIONS]:
+    for (filename, line), (messages, level) in grouped.items():
         relative = repo_relative(filename)
         kind = 'warning' if level == 'WARNING' else 'error'
         location = 'title=%s' % escape_property(title)
@@ -120,10 +123,8 @@ def main():
     if summary and problems:
         with open(summary, 'a') as out:
             out.write('\n<details><summary>%s: %d problem(s)</summary>\n\n' % (title, len(problems)))
-            for filename, line, message, level in problems[:MAX_SUMMARY_LINES]:
+            for filename, line, message, level in problems:
                 out.write('- `%s:%d` %s\n' % (repo_relative(filename) or filename, line, message))
-            if len(problems) > MAX_SUMMARY_LINES:
-                out.write('- … and %d more\n' % (len(problems) - MAX_SUMMARY_LINES))
             out.write('\n</details>\n\n')
 
     # Non-zero when nothing could be annotated, so the caller can add a generic error instead.
