@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Usage: static-check.sh <title> <tool> <command...>
-# Runs a static check in a collapsed log group, adds a pass/fail line with timing to the job summary, turns the
-# output into file/line annotations (static-annotate.py) and re-prints the full output on failure so the error
-# is visible without expanding the step.
+# Runs a static check in a collapsed log group, adds a pass/fail line with timing to the job summary and, on failure,
+# re-prints the full output unchanged except that each error/warning line gets a ::error::/::warning:: prefix so
+# GitHub colours it in the log.
 set -uo pipefail
 
 title="$1"
@@ -22,12 +22,12 @@ if [ "$status" -eq 0 ]; then
   result="✅ pass"
 else
   result="❌ fail"
-  # GitHub caps annotations at 10 per level per step, so the annotator skips them entirely when they would not all fit
-  # (the full output is reprinted below); add a generic error then.
-  if ! python3 "$(dirname "$0")/static-annotate.py" "$title" "$tool" "$output"; then
-    echo "::error title=${title}::Failed with exit code ${status}"
-  fi
-  cat "$output"
+  awk '
+    /\| ERROR   \|/ || /^(Parse|Fatal) error:/ || /^[ \t]+[0-9]+:[0-9]+[ \t]+(error|✖)[ \t]/ { level = "error"; print "::error::" $0; next }
+    /\| WARNING \|/ || /^[ \t]+[0-9]+:[0-9]+[ \t]+(warning|⚠)[ \t]/ { level = "warning"; print "::warning::" $0; next }
+    level != "" && /^[ \t]+\|[ \t]+\|/ { print "::" level "::" $0; next }
+    { level = ""; print }
+  ' "$output"
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   echo "- ${result} **${title}** (${elapsed}s)" >>"$GITHUB_STEP_SUMMARY"
