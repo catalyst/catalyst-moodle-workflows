@@ -210,6 +210,9 @@ jobs:
           files: |
             version.php
           since_last_remote_commit: "true"
+      # vendor/ is not committed; the parse-version script needs symfony/yaml from it.
+      - name: Install CI dependencies
+        run: composer install -d "${GITHUB_WORKSPACE}/ci" --no-dev --prefer-dist --no-progress --no-interaction
       # Uses the PHP preinstalled on the runner image; setup-php costs ~2s for no benefit here.
       - name: Determine test requirements and plugin info
         id: parse-version

@@ -90,17 +90,18 @@ function container_image_name($moodle_branch, $php) {
 $enableMssql = !empty($_SERVER['enable_mssql']) && $_SERVER['enable_mssql'] !== 'false';
 $testDatabases = preg_split('/\s+/', trim($_SERVER['test_databases'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
 
-// Resolve a fixed support range ($plugin->supported) against the stable branches that exist in the matrix. The lowest
-// and highest ends of the range always map to a tested branch: an end with no matrix entry (e.g. a retired 5.1) is
-// rounded up to the next newer stable, and an end beyond every stable means the dev branch (main) is tested.
+// Resolve a fixed support range ($plugin->supported) against the stable branches that exist in the matrix. The range
+// is closed: only the branches inside it are tested, and an end with no matrix entry (e.g. a retired 5.0) is never
+// rounded up to a newer branch. The dev branch (main) is tested only when the upper end is beyond every branch in the
+// matrix. A range containing no branch in the matrix therefore tests nothing.
 //
-// Examples, with matrix stables 401, 405, 502 and 503:
-//   supported = [501, 501]  ->  502
-//   supported = [401, 501]  ->  401, 405, 502
-//   supported = [405, 501]  ->  405, 502
+// Examples, with matrix branches 401, 405, 502 and 503:
+//   supported = [405, 500]  ->  405
+//   supported = [401, 501]  ->  401, 405
 //   supported = [405, 503]  ->  405, 502, 503
+//   supported = [501, 501]  ->  nothing
 //   supported = [501, 600]  ->  502, 503, main
-//   supported = [502, 502]  ->  502 (an exact match stays exact; same for [401, 401])
+//   supported = [502, 502]  ->  502
 //   supported = [700, 800]  ->  main
 $supportedVersions = null;
 $supportedIncludesMain = false;
@@ -113,24 +114,9 @@ if (!empty($plugin->supported)) {
         }
     }
     $stableVersions = array_keys($stableVersions);
-    sort($stableVersions);
 
-    $supportedVersions = array_filter($stableVersions, fn($v) => $lower <= $v && $v <= $upper);
-    foreach (array_unique([$lower, $upper]) as $end) {
-        if (in_array($end, $stableVersions, true)) {
-            continue;
-        }
-        $newer = array_values(array_filter($stableVersions, fn($v) => $v > $end));
-        if ($newer === []) {
-            $supportedIncludesMain = true;
-        } else {
-            echo "Supported version $end is not in the matrix, testing $newer[0] instead." . PHP_EOL;
-            $supportedVersions[] = $newer[0];
-        }
-    }
-    if ($stableVersions === [] || $upper > max($stableVersions)) {
-        $supportedIncludesMain = true;
-    }
+    $supportedVersions = array_values(array_filter($stableVersions, fn($v) => $lower <= $v && $v <= $upper));
+    $supportedIncludesMain = $stableVersions === [] || $upper > max($stableVersions);
 }
 
 $preparedMatrix = array_filter($matrix['include'], function($entry) use($plugin, $updates, $matrix, $enableMssql, $testDatabases, $supportedVersions, $supportedIncludesMain) {
