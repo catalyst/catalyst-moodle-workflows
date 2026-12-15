@@ -655,9 +655,13 @@ jobs:
         run: |
           # util.php --buildconfig is slow (scans every plugin), so build a config with only this plugin's suites.
           # One phpunit run covers the plugin and its subplugins so Moodle's bootstrap is only paid once.
-          "${GITHUB_WORKSPACE}/ci/.github/scripts/phpunit-plugin-config.sh" "${PLUGIN_DIR}" phpunit-ci.xml
-          "${GITHUB_WORKSPACE}/ci/.github/scripts/run-phpunit.sh" "Plugin unit tests" \
-            --configuration phpunit-ci.xml --testsuite plugin_ci --fail-on-risky --disallow-test-output
+          HAS_PLUGIN_TESTS=$("${GITHUB_WORKSPACE}/ci/.github/scripts/phpunit-plugin-config.sh" "${PLUGIN_DIR}" phpunit-ci.xml)
+          if [ "$HAS_PLUGIN_TESTS" = true ]; then
+            "${GITHUB_WORKSPACE}/ci/.github/scripts/run-phpunit.sh" "Plugin unit tests" \
+              --configuration phpunit-ci.xml --testsuite plugin_ci --fail-on-risky --disallow-test-output
+          else
+            echo "::notice title=Plugin unit tests::No plugin test directories found; skipping plugin unit tests."
+          fi
         shell: bash
       - name: Run privacy unit tests
         working-directory: moodle
