@@ -215,7 +215,34 @@ if (!$disableBehat) {
     }
 }
 
-$behatMatrix = $disableBehat ? json_encode(['include' => []], JSON_UNESCAPED_SLASHES) : $jsonMatrix;
+// Behat is slow and its scenarios should not depend on the database or PHP version (that is what PHPUnit is for), so
+// run it once per branch rather than for every PHP and database combination. Each branch uses PostgreSQL (the quickest
+// to set up) and its highest PHP, except the oldest branch which uses its lowest PHP to cover the other end.
+function behat_entries(array $entries): array {
+    $byBranch = [];
+    foreach ($entries as $entry) {
+        $byBranch[$entry['moodle-branch']][] = $entry;
+    }
+    $oldest = null;
+    foreach (array_keys($byBranch) as $branch) {
+        if ($branch !== 'main' && ($oldest === null || strnatcmp($branch, $oldest) < 0)) {
+            $oldest = $branch;
+        }
+    }
+
+    $selected = [];
+    foreach ($byBranch as $branch => $candidates) {
+        $pgsql = array_values(array_filter($candidates, fn($e) => ($e['database'] ?? '') === 'pgsql'));
+        $candidates = $pgsql ?: $candidates;
+        usort($candidates, fn($x, $y) => version_compare($x['php'], $y['php']));
+        $selected[] = $branch === $oldest ? reset($candidates) : end($candidates);
+    }
+    return $selected;
+}
+
+$behatMatrix = $disableBehat
+    ? json_encode(['include' => []], JSON_UNESCAPED_SLASHES)
+    : json_encode(['include' => behat_entries($finalMatrix)], JSON_UNESCAPED_SLASHES);
 output('behat_matrix', $behatMatrix);
 
 $disablePhpunit = !empty($_SERVER['disable_phpunit']) && $_SERVER['disable_phpunit'] !== 'false';

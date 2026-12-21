@@ -41,10 +41,10 @@ YAML;
         if ($this->createdCache) {
             unlink($this->cacheFile);
         }
-        foreach (['plugin/version.php', 'output.txt', 'ci/.github/actions/matrix/matrix_includes.yml'] as $file) {
+        foreach (['plugin/version.php', 'plugin/tests/behat/example.feature', 'output.txt', 'ci/.github/actions/matrix/matrix_includes.yml'] as $file) {
             @unlink("{$this->workspace}/$file");
         }
-        foreach (['plugin', 'ci/.github/actions/matrix', 'ci/.github/actions', 'ci/.github', 'ci', ''] as $dir) {
+        foreach (['plugin/tests/behat', 'plugin/tests', 'plugin', 'ci/.github/actions/matrix', 'ci/.github/actions', 'ci/.github', 'ci', ''] as $dir) {
             @rmdir(rtrim("{$this->workspace}/$dir", '/'));
         }
     }
@@ -96,5 +96,57 @@ YAML;
     #[DataProvider('supported_range_provider')]
     public function test_supported_range(int $lower, int $upper, array $expected): void {
         $this->assertSame($expected, $this->branches_for_supported($lower, $upper));
+    }
+
+    /**
+     * Behat runs once per branch, always on PostgreSQL: the highest PHP, except the oldest branch which uses its lowest.
+     */
+    public function test_behat_matrix_runs_once_per_branch(): void {
+        file_put_contents("{$this->workspace}/ci/.github/actions/matrix/matrix_includes.yml", <<<YAML
+include:
+  - { moodle-branch: 'main', php: '8.5', node: '22', pgsql-ver: '17', database: 'pgsql' }
+  - { moodle-branch: 'MOODLE_503_STABLE', php: '8.4', node: '22', mariadb-ver: '11.4', database: 'mariadb' }
+  - { moodle-branch: 'MOODLE_503_STABLE', php: '8.4', node: '22', pgsql-ver: '17', database: 'pgsql' }
+  - { moodle-branch: 'MOODLE_503_STABLE', php: '8.3', node: '22', pgsql-ver: '17', database: 'pgsql' }
+  - { moodle-branch: 'MOODLE_502_STABLE', php: '8.4', node: '22', mariadb-ver: '10.11', database: 'mariadb' }
+  - { moodle-branch: 'MOODLE_502_STABLE', php: '8.4', node: '22', pgsql-ver: '16', database: 'pgsql' }
+  - { moodle-branch: 'MOODLE_502_STABLE', php: '8.3', node: '22', pgsql-ver: '16', database: 'pgsql' }
+  - { moodle-branch: 'MOODLE_405_STABLE', php: '8.3', node: '22', mariadb-ver: '10.6', database: 'mariadb' }
+  - { moodle-branch: 'MOODLE_405_STABLE', php: '8.3', node: '22', pgsql-ver: '13', database: 'pgsql' }
+  - { moodle-branch: 'MOODLE_405_STABLE', php: '8.1', node: '22', mariadb-ver: '10.6', database: 'mariadb' }
+  - { moodle-branch: 'MOODLE_405_STABLE', php: '8.1', node: '22', pgsql-ver: '13', database: 'pgsql' }
+YAML);
+        mkdir("{$this->workspace}/plugin/tests/behat", 0777, true);
+        touch("{$this->workspace}/plugin/tests/behat/example.feature");
+
+        $behat = $this->behat_matrix_for_supported(405, 600);
+
+        $this->assertSame(
+            [
+                'main php8.5 pgsql',
+                'MOODLE_503_STABLE php8.4 pgsql',
+                'MOODLE_502_STABLE php8.4 pgsql',
+                'MOODLE_405_STABLE php8.1 pgsql',
+            ],
+            array_map(fn($e) => "{$e['moodle-branch']} php{$e['php']} {$e['database']}", $behat['include'])
+        );
+    }
+
+    private function behat_matrix_for_supported(int $lower, int $upper): array {
+        file_put_contents(
+            "{$this->workspace}/plugin/version.php",
+            "<?php\n\$plugin->component = 'mod_example';\n\$plugin->supported = [$lower, $upper];\n"
+        );
+        $output = "{$this->workspace}/output.txt";
+        exec(sprintf(
+            'GITHUB_WORKSPACE=%s GITHUB_OUTPUT=%s php %s 2>&1',
+            escapeshellarg($this->workspace),
+            escapeshellarg($output),
+            escapeshellarg(self::SCRIPT_DIR . '/script.php')
+        ), $lines, $status);
+        $this->assertSame(0, $status, implode("\n", $lines));
+
+        preg_match('/^behat_matrix=(.*)$/m', file_get_contents($output), $m);
+        return json_decode($m[1], true);
     }
 }

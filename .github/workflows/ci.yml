@@ -39,7 +39,7 @@ on:
       enable_mssql:
         type: boolean
         # Disabled by default because MSSQL increases matrix cost and has lower plugin usage than the existing databases.
-        description: 'If true, adds SQL Server PHPUnit and Behat jobs. Disabled by default due to higher matrix cost and lower usage.'
+        description: 'If true, adds SQL Server PHPUnit jobs. Disabled by default due to higher matrix cost and lower usage.'
         default: false
       disable_grunt:
         type: boolean
