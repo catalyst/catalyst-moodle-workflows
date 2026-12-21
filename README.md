@@ -91,8 +91,6 @@ Below lists the available inputs which are _all optional_:
 | subplugin_version_policy | `bump_parent` (default) also requires a parent version bump when a subplugin changes. `individual` checks each plugin on its own. |
 | release_version_policy | `none` or `match_version` (default), which requires `$plugin->release` to equal `$plugin->version` in each checked `version.php`. |
 | disable_version_bump_check | If `true`, this will skip pull-request version bump enforcement checks                                                                                                                   |
-| moodle_plugin_ci_repo    | Git repository to install moodle-plugin-ci from (default: moodlehq/moodle-plugin-ci)                                                                                                                   |
-| moodle_plugin_ci_ref     | Branch or tag of moodle-plugin-ci to install (default: main)                                                                                                                        |
 | enable_phpmd             | If `true`, to enable phpmd                                                                                                                                                               |
 | release_branches         | Name of the non-standardly named branch which should run the release job                                                                                                                 |
 | moodle_branches          | Specify the MOODLE_XX_STABLE branch you specifically want to test against. This is _not_ recommended, and instead you should configuring a supported range.                              |

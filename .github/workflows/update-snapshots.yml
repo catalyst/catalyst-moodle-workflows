@@ -2,6 +2,15 @@ name: Update PHPUnit Snapshots
 
 on:
   workflow_dispatch:
+    inputs:
+      moodle_plugin_ci_repo:
+        description: 'Override git repository to install moodle-plugin-ci from (leave empty for default)'
+        type: string
+        required: false
+      moodle_plugin_ci_ref:
+        description: 'Override branch or tag of moodle-plugin-ci to install (leave empty for default)'
+        type: string
+        required: false
   schedule:
     - cron: '0 0 * * 0'  # Every Sunday at midnight UTC
   push:
@@ -15,6 +24,10 @@ on:
 permissions:
   packages: write
   contents: read
+
+env:
+  MOODLE_PLUGIN_CI_REPO: ${{ inputs.moodle_plugin_ci_repo || 'https://github.com/catalyst/moodle-plugin-ci.git' }}
+  MOODLE_PLUGIN_CI_REF: ${{ inputs.moodle_plugin_ci_ref || 'main-catalyst' }}
 
 jobs:
   build-matrix:
@@ -158,7 +171,9 @@ jobs:
       - name: Install moodle-plugin-ci
         shell: bash
         run: |
-          composer create-project -n --no-dev --prefer-dist moodlehq/moodle-plugin-ci m-ci ^4
+          git clone --depth 1 --branch "$MOODLE_PLUGIN_CI_REF" "$MOODLE_PLUGIN_CI_REPO" m-ci
+          composer install -d m-ci --no-dev --prefer-dist --no-progress -n
+          rm -rf m-ci/.git
           echo "$(cd m-ci/bin; pwd)" >> "$GITHUB_PATH"
           echo "$(cd m-ci/vendor/bin; pwd)" >> "$GITHUB_PATH"
 

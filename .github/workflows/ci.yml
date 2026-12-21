@@ -80,18 +80,6 @@ on:
         description: 'PCRE with a (?<version>...) group selecting the version branches to check. Empty (default) uses MOODLE_XXX_STABLE. An optional (?<group>...) group limits comparisons to branches in the same group.'
         type: string
         default: ''
-      moodle_plugin_ci_repo:
-        description: 'Git repository to install moodle-plugin-ci from'
-        type: string
-        # Temporarily set to Catalyst for version validation
-        # see https://github.com/moodlehq/moodle-plugin-ci/pull/407
-        default: 'https://github.com/catalyst/moodle-plugin-ci.git'
-      moodle_plugin_ci_ref:
-        description: 'Branch or tag of moodle-plugin-ci to install'
-        type: string
-        # Temporarily set to custom branch for version validation
-        # see https://github.com/moodlehq/moodle-plugin-ci/pull/407
-        default: '391-version-validation'
       release_branches:
         description: 'Required if the branch that should process releases is in a non-standard format (e.g. main or MOODLE_XX_STABLE)'
         type: string
@@ -228,104 +216,6 @@ jobs:
           min_php: ${{ inputs.min_php }}
           test_databases: ${{ inputs.test_databases }}
 
-  version_bump_check:
-    name: Enforce version bump on PRs
-    if: |
-      github.event_name == 'pull_request' &&
-      inputs.disable_version_bump_check != true &&
-      ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out PR base code
-        uses: actions/checkout@v3
-        with:
-          path: base
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-      - name: Check out PR head code
-        uses: actions/checkout@v3
-        with:
-          path: head
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - name: Check out CI code
-        uses: actions/checkout@v3
-        with:
-          path: ci
-          repository: ${{ inputs.internal_workflow_repository }}
-          ref: ${{ inputs.internal_workflow_branch }}
-          token: ${{ github.token }}
-          persist-credentials: false
-      - name: Install PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
-      - name: Install moodle-plugin-ci
-        env:
-          MOODLE_PLUGIN_CI_REPO: ${{ inputs.moodle_plugin_ci_repo }}
-          MOODLE_PLUGIN_CI_REF: ${{ inputs.moodle_plugin_ci_ref }}
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch "${MOODLE_PLUGIN_CI_REF}" "${MOODLE_PLUGIN_CI_REPO}" "${RUNNER_TEMP}/moodle-plugin-ci"
-          composer install -d "${RUNNER_TEMP}/moodle-plugin-ci" --no-dev --prefer-dist --no-progress -n
-          echo "${RUNNER_TEMP}/moodle-plugin-ci/bin" >> "${GITHUB_PATH}"
-        shell: bash
-      - name: Determine version policy
-        id: policy
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          AUTH_TOKEN: ${{ github.token }}
-          VERSION_BRANCH_PATTERN: ${{ inputs.version_branch_pattern }}
-        run: |
-          set -euo pipefail
-          # Pass the token as a git header so the PR checkout keeps persist-credentials off.
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${AUTH_TOKEN}" | base64 -w 0)"
-          echo "::add-mask::${auth_header}"
-          args=()
-          if [[ -n "${VERSION_BRANCH_PATTERN}" ]]; then
-            args+=("--branch-pattern=${VERSION_BRANCH_PATTERN}")
-          fi
-          policy=$(GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
-            GIT_CONFIG_VALUE_0="${auth_header}" \
-            php ci/.github/scripts/version-policy.php head "${BASE_REF}" "${args[@]}")
-          echo "policy=${policy}" >> "${GITHUB_OUTPUT}"
-        shell: bash
-      - name: Determine version files to check
-        if: steps.policy.outputs.policy != 'skip'
-        env:
-          SUBPLUGIN_POLICY: ${{ inputs.subplugin_version_policy }}
-        run: |
-          set -euo pipefail
-          php ci/.github/scripts/version-files-to-check.php head base --subplugin-policy="${SUBPLUGIN_POLICY}" > "${RUNNER_TEMP}/plugin-dirs.txt"
-          if [ ! -s "${RUNNER_TEMP}/plugin-dirs.txt" ]; then
-            echo "No plugin or subplugin files changed; no version bump required."
-          else
-            echo "Directories to check:"
-            cat "${RUNNER_TEMP}/plugin-dirs.txt"
-          fi
-        shell: bash
-      - name: Validate plugin version bumps
-        if: steps.policy.outputs.policy != 'skip'
-        env:
-          VERSION_POLICY: ${{ steps.policy.outputs.policy }}
-          RELEASE_POLICY: ${{ inputs.release_version_policy }}
-        run: |
-          set -euo pipefail
-          failed=0
-          while IFS= read -r rel; do
-            echo "Checking ${rel}"
-            if [ -f "base/${rel}/version.php" ]; then
-              moodle-plugin-ci version "head/${rel}" --baseline-dir "base/${rel}" --version-policy "${VERSION_POLICY}" || { echo "::error::Version check failed for ${rel}"; failed=1; }
-            else
-              moodle-plugin-ci version "head/${rel}" || { echo "::error::Version check failed for ${rel}"; failed=1; }
-            fi
-            php ci/.github/scripts/check-release.php "head/${rel}" --release-policy="${RELEASE_POLICY}" || { echo "::error::Release check failed for ${rel}"; failed=1; }
-          done < "${RUNNER_TEMP}/plugin-dirs.txt"
-          exit "${failed}"
-        shell: bash
-
   static:
     name: Static checks
     runs-on: ubuntu-latest
@@ -419,6 +309,99 @@ jobs:
             exit 1
           fi
           echo "phpdoc checks - OK"
+        shell: bash
+      - name: Check out PR base code for version check
+        if: >-
+          !cancelled() &&
+          steps.setup.outcome == 'success' &&
+          github.event_name == 'pull_request' &&
+          inputs.disable_version_bump_check != true &&
+          ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
+        uses: actions/checkout@v3
+        with:
+          path: base
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Check out PR head code for version check
+        if: >-
+          !cancelled() &&
+          steps.setup.outcome == 'success' &&
+          github.event_name == 'pull_request' &&
+          inputs.disable_version_bump_check != true &&
+          ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
+        uses: actions/checkout@v3
+        with:
+          path: head
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Determine version policy
+        id: version_policy
+        if: >-
+          !cancelled() &&
+          steps.setup.outcome == 'success' &&
+          github.event_name == 'pull_request' &&
+          inputs.disable_version_bump_check != true &&
+          ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          AUTH_TOKEN: ${{ github.token }}
+          VERSION_BRANCH_PATTERN: ${{ inputs.version_branch_pattern }}
+        run: |
+          set -euo pipefail
+          # Pass the token as a git header so the PR checkout keeps persist-credentials off.
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${AUTH_TOKEN}" | base64 -w 0)"
+          echo "::add-mask::${auth_header}"
+          args=()
+          if [[ -n "${VERSION_BRANCH_PATTERN}" ]]; then
+            args+=("--branch-pattern=${VERSION_BRANCH_PATTERN}")
+          fi
+          policy=$(GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="${auth_header}" \
+            php ci/.github/scripts/version-policy.php head "${BASE_REF}" "${args[@]}")
+          echo "policy=${policy}" >> "${GITHUB_OUTPUT}"
+        shell: bash
+      - name: Determine version files to check
+        id: version_files
+        if: >-
+          !cancelled() &&
+          steps.version_policy.outcome == 'success' &&
+          steps.version_policy.outputs.policy != '' &&
+          steps.version_policy.outputs.policy != 'skip'
+        env:
+          SUBPLUGIN_POLICY: ${{ inputs.subplugin_version_policy }}
+        run: |
+          set -euo pipefail
+          php ci/.github/scripts/version-files-to-check.php head base --subplugin-policy="${SUBPLUGIN_POLICY}" > "${RUNNER_TEMP}/plugin-dirs.txt"
+          if [ ! -s "${RUNNER_TEMP}/plugin-dirs.txt" ]; then
+            echo "No plugin or subplugin files changed; no version bump required."
+          else
+            echo "Directories to check:"
+            cat "${RUNNER_TEMP}/plugin-dirs.txt"
+          fi
+        shell: bash
+      - name: Validate plugin version bumps
+        if: >-
+          !cancelled() &&
+          steps.version_files.outcome == 'success' &&
+          steps.version_policy.outputs.policy != '' &&
+          steps.version_policy.outputs.policy != 'skip'
+        env:
+          VERSION_POLICY: ${{ steps.version_policy.outputs.policy }}
+          RELEASE_POLICY: ${{ inputs.release_version_policy }}
+        run: |
+          set -euo pipefail
+          failed=0
+          while IFS= read -r rel; do
+            echo "Checking ${rel}"
+            if [ -f "base/${rel}/version.php" ]; then
+              moodle-plugin-ci version "head/${rel}" --baseline-dir "base/${rel}" --version-policy "${VERSION_POLICY}" || { echo "::error::Version check failed for ${rel}"; failed=1; }
+            else
+              moodle-plugin-ci version "head/${rel}" || { echo "::error::Version check failed for ${rel}"; failed=1; }
+            fi
+            php ci/.github/scripts/check-release.php "head/${rel}" --release-policy="${RELEASE_POLICY}" || { echo "::error::Release check failed for ${rel}"; failed=1; }
+          done < "${RUNNER_TEMP}/plugin-dirs.txt"
+          exit "${failed}"
         shell: bash
   grunt:
     runs-on: ubuntu-latest
