@@ -630,6 +630,35 @@ jobs:
       - name: Restore PHPUnit snapshot
         run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/group-run.sh" "util.php --restore" php "$PHPUNIT_UTIL" --restore=ci-phpunit'
         shell: bash
+      - name: Install dart-sass
+        run: |
+          # Moodle compiles the theme with a slow PHP compiler unless $CFG->pathtosassc is set (~7s per upgrade).
+          # The snapshot's config.php is baked into the image, so inject the setting here.
+          SASS_DIR="$RUNNER_TEMP/sassc"
+          mkdir -p "$SASS_DIR"
+          curl -fsSL "https://github.com/sass/dart-sass/releases/download/1.107.1/dart-sass-1.107.1-linux-x64.tar.gz" \
+            | tar -xz -C "$SASS_DIR"
+          # Translate Moodle's sassc-style call ("-I<path>:<path> -s", SCSS on stdin) to dart-sass.
+          cat > "$SASS_DIR/sassc-wrapper" <<'EOF'
+          #!/bin/bash
+          dir="$(dirname "$(readlink -f "$0")")"
+          args=(--stdin --quiet-deps)
+          for a in "$@"; do
+              case "$a" in
+                  -I*)
+                      IFS=':' read -ra paths <<< "${a#-I}"
+                      for p in "${paths[@]}"; do
+                          [ -n "$p" ] && args+=("--load-path=$p")
+                      done
+                      ;;
+              esac
+          done
+          exec "$dir/dart-sass/sass" "${args[@]}"
+          EOF
+          chmod +x "$SASS_DIR/sassc-wrapper"
+          sed -i "/^\$CFG->phpunit_prefix/i \$CFG->pathtosassc = '$SASS_DIR/sassc-wrapper';" "$GITHUB_WORKSPACE/moodle/config.php"
+          grep -q "pathtosassc" "$GITHUB_WORKSPACE/moodle/config.php"
+        shell: bash
       - name: Upgrade PHPUnit site
         run: '"${GITHUB_WORKSPACE}/ci/.github/scripts/group-run.sh" "util.php --upgrade" php "$PHPUNIT_UTIL" --upgrade'
         shell: bash
