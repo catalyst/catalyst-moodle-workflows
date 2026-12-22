@@ -22,6 +22,10 @@ inputs:
     description: 'Set to true if the caller generates the en_AU.UTF-8 locale itself (e.g. in the background).'
     required: false
     default: 'false'
+  composer_source:
+    description: 'Generate version.php from composer.json before installing the plugin.'
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -96,6 +100,11 @@ runs:
         END_TS=$(date +%s)
         echo "Add moodle-plugin-ci binaries to PATH took $((END_TS - START_TS))s"
       shell: bash
+
+    - name: Generate plugin version
+      if: ${{ inputs.composer_source == 'true' }}
+      shell: bash
+      run: moodle-plugin-ci composer-build "$GITHUB_WORKSPACE/plugin"
 
     - name: Generate en_AU locale
       # Only PHPUnit and Behat need it, which are the jobs that pass a database.

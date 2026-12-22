@@ -1,0 +1,27 @@
+name: 'Install moodle-plugin-ci'
+description: 'Install moodle-plugin-ci from git and add it to the PATH, for jobs that do not use the snapshot images'
+inputs:
+  repository:
+    description: 'Git repository to install moodle-plugin-ci from'
+    required: false
+    default: 'https://github.com/catalyst/moodle-plugin-ci.git'
+  ref:
+    description: 'Branch or tag of moodle-plugin-ci to install'
+    required: false
+    # Temporary: testing the composer-build command, switch back to main-catalyst once it is merged.
+    default: 'composerfirst'
+runs:
+  using: "composite"
+  steps:
+    - name: Install moodle-plugin-ci
+      shell: bash
+      env:
+        MOODLE_PLUGIN_CI_REPO: ${{ inputs.repository }}
+        MOODLE_PLUGIN_CI_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        dir="${RUNNER_TEMP}/moodle-plugin-ci"
+        git clone --depth 1 --branch "${MOODLE_PLUGIN_CI_REF}" "${MOODLE_PLUGIN_CI_REPO}" "${dir}"
+        # The npm install script only prepares Moodle checks, which these jobs do not run.
+        composer install -d "${dir}" --no-dev --no-scripts --prefer-dist --no-progress --no-interaction
+        echo "${dir}/bin" >> "${GITHUB_PATH}"

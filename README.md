@@ -82,7 +82,8 @@ Below lists the available inputs which are _all optional_:
 | disable_phplint          | Set `true` to disable phplint tests.                                                                                                                                                     |
 | disable_phpunit          | Set `true` to disable phpunit tests. Without plugin test directories, plugin unit tests are skipped but privacy tests still run.                                                          |
 | enable_mssql             | Set `true` to add SQL Server PHPUnit jobs. Disabled by default due to higher matrix cost and lower usage; uses SQL Server 2017 or 2019 according to the Moodle branch minimum. |
-| enable_composer_publish  | Publish the Composer package on pushes to protected `MOODLE_*_STABLE` or `*-catalyst` branches, and wait for the GitLab publish pipeline to pass (needs the `COMPOSER_BASE_URL`, `COMPOSER_PROJECT_ID`, `COMPOSER_TRIGGER_TOKEN` and `COMPOSER_API_TOKEN` secrets; the API token needs `read_api` on the target project, and the job fails if any secret is missing). Defaults to `true`. |
+| enable_composer_publish  | Publish the Composer package after successful tests on pushes to protected `MOODLE_*_STABLE` or `*-catalyst` branches, and wait for the GitLab publish pipeline to pass (needs the `COMPOSER_BASE_URL`, `COMPOSER_PROJECT_ID`, `COMPOSER_TRIGGER_TOKEN` and `COMPOSER_API_TOKEN` secrets; the API token needs `read_api` on the target project, and the job fails if any secret is missing). Defaults to `true`. |
+| composer_source | Generate `version.php` from `composer.json` for CI and build release artifacts instead of publishing. Defaults to `false`. |
 | disable_grunt            | Set `true` to disable grunt.                                                                                                                                                             |
 | disable_mustache         | Set `true` to disable mustache.                                                                                                                                                          |
 | disable_master           | If `true`, this will skip testing against moodle/master branch                                                                                                                           |
@@ -146,6 +147,31 @@ When you call the reusable ci, it will:
 2. This will then build out the combination of tests to run, performing the tests based on the __MOODLE_XX_STABLE__ version affected and will handle any version specific caveats and run a more optimally configured test suite for you.
 
 To view or modify the full matrix, please see it here: [.github/actions/matrix/matrix_includes.yml](.github/actions/matrix/matrix_includes.yml)
+
+With `composer_source: true`, the plugin is defined by its `composer.json` instead of a `version.php`. CI runs
+`moodle-plugin-ci composer-build` to generate `version.php` in each plugin checkout, including the PR base and head
+checkouts for version checks. See the [moodle-plugin-ci docs](https://github.com/catalyst/moodle-plugin-ci/blob/main-catalyst/docs/ComposerBuild.md)
+for the `composer.json` properties it reads and how they become `version.php`.
+
+On a publishable push changing `composer.json`, after successful tests and with releases enabled, CI builds two
+releases:
+* `composer-release`: the source with the generated `version.php`, and the plugin provided as `moodle-plugin/COMPONENT`.
+* `moodle-zip-release`: a Moodle plugin ZIP of that release, built with `composer-build --vendor`, so it also has a
+  freshly resolved `composer.lock`, the production `vendor/` dependencies and a generated `thirdpartylibs.xml`. Any source
+  lock file and root `vendor/` are excluded.
+
+Both are uploaded as workflow artifacts, and attached to a GitHub pre-release tagged `v<composer version>` (the
+composer release zipped as `COMPONENT-VERSION-composer.zip`, the ZIP as `COMPONENT-VERSION.zip`). This is for testing
+the releases before they are published anywhere. Building the same commit again replaces the files of its release,
+while a tag that is on another commit fails the job, because the version was not bumped. The calling workflow must
+grant `permissions: contents: write`.
+
+On this branch the Marketplace release and the GitLab Composer publish jobs are removed, so nothing is published.
+
+Jobs that use the snapshot images get moodle-plugin-ci from them, so rebuild the snapshots after changing the version of
+moodle-plugin-ci they use ([update-snapshots.yml](.github/workflows/update-snapshots.yml)). Other jobs install it from git
+with the [install-plugin-ci](.github/plugin/install-plugin-ci/action.yml) action. Both use a temporary
+moodle-plugin-ci branch while the command is being tested.
 
 ## How does this automate releases?
 
