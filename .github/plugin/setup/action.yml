@@ -111,7 +111,7 @@ runs:
     - name: Generate plugin version
       if: ${{ inputs.composer_source == 'true' }}
       shell: bash
-      run: moodle-plugin-ci composer-build "$GITHUB_WORKSPACE/plugin"
+      run: moodle-plugin-ci composer-build --force "$GITHUB_WORKSPACE/plugin"
 
     - name: Generate en_AU locale
       # Only PHPUnit and Behat need it, which are the jobs that pass a database.

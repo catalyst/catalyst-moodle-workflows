@@ -1,7 +1,6 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Yaml\Yaml;
 
 /**
  * Runs .github/scripts/create-github-release.sh with a fake gh, which records what it was asked to do.
@@ -86,7 +85,7 @@ SH);
         return array_values(array_filter($this->calls(), fn(string $call): bool => preg_match('/^release (create|upload)/', $call) === 1));
     }
 
-    public function test_creates_a_release_with_both_files(): void {
+    public function test_creates_a_release_with_the_zip(): void {
         [$status, $output] = $this->release();
         $this->assertSame(0, $status, $output);
 
@@ -99,19 +98,13 @@ SH);
         $this->assertStringContainsString('--title mod_cms 20261223.9', $created[0]);
         $this->assertStringContainsString('--repo catalyst/moodle-mod_cms', $created[0]);
 
+        // Only the ZIP is attached. The tag is the release for Composer.
         $assets = array_map('basename', glob("{$this->workspace}/assets/*"));
-        sort($assets);
-        $this->assertSame(['mod_cms-20261223.9-composer.zip', 'mod_cms-20261223.9.zip'], $assets);
+        $this->assertSame(['mod_cms-20261223.9.zip'], $assets);
         $this->assertSame('not really a zip', file_get_contents("{$this->workspace}/assets/mod_cms-20261223.9.zip"));
-
-        // The Composer release is zipped with everything in it, including hidden files.
-        exec(sprintf('unzip -Z1 %s', escapeshellarg("{$this->workspace}/assets/mod_cms-20261223.9-composer.zip")), $entries);
-        $this->assertContains('composer.json', $entries);
-        $this->assertContains('.hidden', $entries);
-        $this->assertContains('classes/a.php', $entries);
     }
 
-    // Building the same commit again replaces the files of its release.
+    // Building the same commit again replaces the file of its release.
     public function test_existing_release_on_the_same_commit_is_updated(): void {
         [$status, $output] = $this->release(['TAG_REF' => 'commit ' . self::SHA, 'RELEASE_EXISTS' => '1']);
         $this->assertSame(0, $status, $output);
@@ -123,20 +116,6 @@ SH);
 
         // A release that an earlier version made as a pre-release becomes a normal one.
         $this->assertContains('release edit v20261223.9 --repo catalyst/moodle-mod_cms --prerelease=false', $this->calls());
-    }
-
-    // The tag is on the commit that was built from the plugin commit, which is what the release is targeted at.
-    public function test_the_tag_is_expected_on_the_release_commit(): void {
-        $built = str_repeat('3', 40);
-
-        [$status, $output] = $this->release(['RELEASE_COMMIT' => $built, 'TAG_REF' => 'commit ' . $built]);
-        $this->assertSame(0, $status, $output);
-        $this->assertStringContainsString('--target ' . $built, $this->mutatingCalls()[0]);
-
-        // A tag on the commit of the plugin is not the release commit.
-        [$status, $output] = $this->release(['RELEASE_COMMIT' => $built, 'TAG_REF' => 'commit ' . self::SHA]);
-        $this->assertNotSame(0, $status);
-        $this->assertStringContainsString('already exists on another commit', $output);
     }
 
     public function test_tag_without_release_on_the_same_commit_is_released(): void {
@@ -167,31 +146,5 @@ SH);
         $this->assertNotSame(0, $status);
         $this->assertStringContainsString('composer.json needs', $output);
         $this->assertSame([], $this->calls());
-    }
-
-    public function test_workflow_creates_the_release_with_permission_to_do_so(): void {
-        $workflow = Yaml::parseFile(__DIR__ . '/../.github/workflows/ci.yml');
-
-        // A fork can build its own releases, which are not published anywhere else.
-        $branchStep = array_values(array_filter(
-            $workflow['jobs']['prepare_matrix']['steps'],
-            fn(array $step): bool => ($step['id'] ?? '') === 'check-branch'
-        ))[0];
-        $this->assertStringContainsString('(github.event.repository.fork == false || inputs.composer_source)', $branchStep['run']);
-
-        $job = $workflow['jobs']['composer_artifacts'];
-        $this->assertSame('write', $job['permissions']['contents']);
-
-        $names = array_map(fn(array $step): string => $step['name'] ?? '', $job['steps']);
-        $release = array_search('Create GitHub release', $names, true);
-        $tag = array_search('Tag Composer release', $names, true);
-        $this->assertNotFalse($release);
-        $this->assertGreaterThan(array_search('Build artifacts', $names, true), $tag);
-        $this->assertGreaterThan($tag, $release);
-        $this->assertStringContainsString('tag-composer-release.sh', $job['steps'][$tag]['run']);
-        $this->assertSame('${{ github.token }}', $job['steps'][$tag]['env']['GH_TOKEN']);
-        $this->assertSame('${{ steps.tag.outputs.commit }}', $job['steps'][$release]['env']['RELEASE_COMMIT']);
-        $this->assertStringContainsString('create-github-release.sh', $job['steps'][$release]['run']);
-        $this->assertSame('${{ github.token }}', $job['steps'][$release]['env']['GH_TOKEN']);
     }
 }

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Usage: bash create-github-release.sh <composer-release-dir> <moodle-zip>
-# Creates a GitHub release, tagged with the plugin version, with the two plugin releases attached: the Composer release
-# (zipped) and the Moodle plugin ZIP. Needs gh, php and zip on the PATH, and GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA set.
-# The tag is expected to be on RELEASE_COMMIT, as made by tag-composer-release.sh, or else on GITHUB_SHA.
+# Usage: bash create-github-release.sh <plugin-dir> <moodle-zip>
+# Creates a GitHub release for the plugin, tagged with its version on the commit $GITHUB_SHA, with the Moodle plugin ZIP
+# attached. The tag is a normal tag of the plugin, on the commit that is released. The component and the version are in
+# the composer.json of the plugin. Needs gh and php on the PATH, and GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA set.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-    echo "Usage: bash create-github-release.sh <composer-release-dir> <moodle-zip>" >&2
+    echo "Usage: bash create-github-release.sh <plugin-dir> <moodle-zip>" >&2
     exit 1
 fi
 
-release_dir="$(cd "$1" && pwd)"
+plugin_dir="$(cd "$1" && pwd)"
 moodle_zip="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 [ -f "$moodle_zip" ] || { echo "No such file: $2" >&2; exit 1; }
 
@@ -26,16 +26,13 @@ read -r component version < <(php -r '
         exit(1);
     }
     echo $m[1] . "_" . $name . " " . $version . "\n";
-' "$release_dir/composer.json")
+' "$plugin_dir/composer.json")
 tag="v${version}"
-release_commit="${RELEASE_COMMIT:-$GITHUB_SHA}"
 
-# Asset names are fixed, so a release that is built again replaces its assets.
+# The asset name is fixed, so a release that is built again replaces its asset.
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
-composer_asset="$work_dir/${component}-${version}-composer.zip"
 moodle_asset="$work_dir/${component}-${version}.zip"
-(cd "$release_dir" && zip -qry "$composer_asset" .)
 cp "$moodle_zip" "$moodle_asset"
 
 # The tag must not be taken by another commit, which would mean the version was not bumped.
@@ -45,25 +42,24 @@ if tag_ref="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq '.obj
     if [ "$tag_type" = tag ]; then
         tag_commit="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tag_commit}" --jq '.object.sha')"
     fi
-    if [ "$tag_commit" != "$release_commit" ]; then
+    if [ "$tag_commit" != "$GITHUB_SHA" ]; then
         echo "::error::Tag ${tag} already exists on another commit. Bump the plugin version to release."
         exit 1
     fi
 fi
 
 if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-    echo "Release ${tag} already exists, replacing its files."
-    gh release upload "$tag" "$composer_asset" "$moodle_asset" --repo "$GITHUB_REPOSITORY" --clobber
+    echo "Release ${tag} already exists, replacing its file."
+    gh release upload "$tag" "$moodle_asset" --repo "$GITHUB_REPOSITORY" --clobber
     # It may have been created as a pre-release by an earlier version of this script.
     gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease=false
 else
-    gh release create "$tag" "$composer_asset" "$moodle_asset" \
+    gh release create "$tag" "$moodle_asset" \
         --repo "$GITHUB_REPOSITORY" \
-        --target "$release_commit" \
+        --target "$GITHUB_SHA" \
         --title "${component} ${version}" \
-        --notes "Built from ${GITHUB_SHA}.
+        --notes "Release of ${GITHUB_SHA}.
 
-* \`$(basename "$composer_asset")\`: the Composer release.
-* \`$(basename "$moodle_asset")\`: the Moodle plugin ZIP, with its dependencies."
+\`$(basename "$moodle_asset")\` is the Moodle plugin ZIP, with its dependencies."
 fi
 echo "Released ${tag}."
