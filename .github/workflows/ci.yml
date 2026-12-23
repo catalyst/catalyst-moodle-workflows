@@ -161,8 +161,8 @@ jobs:
       - name: Check if currently on a publishable branch
         id: check-branch
         run: |
-          # Forks do not publish, unless they only build releases for themselves, which publish nowhere else.
-          publishable=${{ (github.event.repository.fork == false || inputs.composer_source) &&
+          # A release is a tag, a GitHub release and a ZIP, so any repository makes one. Only the Marketplace needs a token.
+          publishable=${{
           (
             (startsWith(github.ref, 'refs/heads/MOODLE_') &&
             endsWith(github.ref, '_STABLE')) ||

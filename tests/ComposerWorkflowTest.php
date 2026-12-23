@@ -59,11 +59,12 @@ class ComposerWorkflowTest extends TestCase {
         $this->assertStringNotContainsString('master', $condition);
     }
 
-    // A fork can build its own releases, which are not published anywhere else.
-    public function test_a_fork_can_release_in_composer_source_mode(): void {
+    // A fork releases too, whatever its mode: that is a tag and a GitHub release, and only reaches the Marketplace with a token.
+    public function test_a_fork_releases_in_either_mode(): void {
         $step = $this->step('prepare_matrix', 'Check if currently on a publishable branch');
 
-        $this->assertStringContainsString('(github.event.repository.fork == false || inputs.composer_source)', $step['run']);
+        $this->assertStringNotContainsString('fork', $step['run']);
+        $this->assertStringNotContainsString('composer_source', $step['run']);
     }
 
     public function test_pull_requests_commit_the_generated_files_back(): void {
