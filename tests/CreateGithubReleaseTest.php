@@ -154,6 +154,14 @@ SH);
 
     public function test_workflow_creates_the_release_with_permission_to_do_so(): void {
         $workflow = Yaml::parseFile(__DIR__ . '/../.github/workflows/ci.yml');
+
+        // A fork can build its own releases, which are not published anywhere else.
+        $branchStep = array_values(array_filter(
+            $workflow['jobs']['prepare_matrix']['steps'],
+            fn(array $step): bool => ($step['id'] ?? '') === 'check-branch'
+        ))[0];
+        $this->assertStringContainsString('(github.event.repository.fork == false || inputs.composer_source)', $branchStep['run']);
+
         $job = $workflow['jobs']['composer_artifacts'];
         $this->assertSame('write', $job['permissions']['contents']);
 
