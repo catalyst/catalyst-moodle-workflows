@@ -27,8 +27,7 @@ permissions:
 
 env:
   MOODLE_PLUGIN_CI_REPO: ${{ inputs.moodle_plugin_ci_repo || 'https://github.com/catalyst/moodle-plugin-ci.git' }}
-  # Temporary: testing the composer-build command, switch back to main-catalyst once it is merged.
-  MOODLE_PLUGIN_CI_REF: ${{ inputs.moodle_plugin_ci_ref || 'composerfirst' }}
+  MOODLE_PLUGIN_CI_REF: ${{ inputs.moodle_plugin_ci_ref || 'main-catalyst' }}
 
 jobs:
   build-matrix:

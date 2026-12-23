@@ -92,6 +92,13 @@ runs:
         END_TS=$(date +%s)
         echo "Extract artifacts took $((END_TS - START_TS))s"
 
+    # Temporary: the snapshot image has an older moodle-plugin-ci, so put the branch under test over it. This is quick,
+    # unlike rebuilding the snapshots.
+    - name: Use the moodle-plugin-ci under test
+      uses: ./ci/.github/plugin/install-plugin-ci
+      with:
+        overlay: ${{ github.workspace }}/m-ci
+
     - name: Add moodle-plugin-ci binaries to PATH
       run: |
         START_TS=$(date +%s)
