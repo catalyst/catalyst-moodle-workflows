@@ -120,6 +120,29 @@ class ComposerWorkflowTest extends TestCase {
         $this->assertSame('${{ github.token }}', $release['env']['GH_TOKEN']);
     }
 
+    // The Marketplace gets the ZIP that was built for the release, with its dependencies, not a ZIP that it makes of the tag.
+    public function test_the_marketplace_gets_the_zip_of_the_release(): void {
+        $job = $this->workflow['jobs']['marketplace_release'];
+
+        $this->assertSame('composer_release', $job['needs']);
+        $this->assertSame("needs.composer_release.result == 'success'", $job['if']);
+
+        $download = $this->step('marketplace_release', 'Download Moodle ZIP');
+        $this->assertSame('actions/download-artifact@v4', $download['uses']);
+        // The artifact that the release uploaded.
+        $upload = $this->step('composer_release', 'Upload Moodle ZIP');
+        $this->assertSame($upload['with']['name'], $download['with']['name']);
+
+        $submit = $this->step('marketplace_release', 'Submit to the Moodle Marketplace');
+        $this->assertSame('${{ secrets.MOODLE_MARKETPLACE_TOKEN }}', $submit['env']['MOODLE_MARKETPLACE_TOKEN']);
+        $this->assertStringContainsString('submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip"', $submit['run']);
+        $this->assertArrayHasKey('MOODLE_MARKETPLACE_TOKEN', $this->workflow['on']['workflow_call']['secrets']);
+
+        $names = $this->stepNames('marketplace_release');
+        $this->assertLessThan(array_search('Submit to the Moodle Marketplace', $names, true), array_search('Download Moodle ZIP', $names, true));
+        $this->assertStringNotContainsString('moodlehq/moodle-plugin-release', file_get_contents(__DIR__ . '/../.github/workflows/ci.yml'), 'That workflow makes its own ZIP.');
+    }
+
     // The plugin of a branch is what is released, so only the copy that becomes the ZIP is cleaned of development files.
     public function test_only_the_zip_is_cleaned(): void {
         $callers = [];

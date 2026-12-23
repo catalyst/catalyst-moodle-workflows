@@ -118,7 +118,7 @@ on:
       COMPOSER_API_TOKEN:
         required: false
       AUTO_COMMIT_TOKEN:
-        description: 'A token that can push to pull request branches. The generated files are committed with it, and GitHub only runs checks for the commit when it is not the default token.'
+        description: 'A token that can push to pull request branches. The generated files are committed with it. A commit that is pushed with the default token has its checks held until someone approves them, and one that is pushed with this token has them run at once.'
         required: false
 
 jobs:
@@ -1024,3 +1024,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash ci/.github/scripts/create-github-release.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip"
+
+  # The ZIP of the release is sent to the Moodle Marketplace as it is, with its dependencies, instead of the Marketplace
+  # making one of the tag. It is a job of its own, so a release that was made on GitHub is not made again when this one is
+  # run again, and the other way around. Nothing is sent without the MOODLE_MARKETPLACE_TOKEN secret.
+  marketplace_release:
+    name: Release to the Moodle Marketplace
+    needs: composer_release
+    if: needs.composer_release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v3
+        with:
+          path: plugin
+          persist-credentials: false
+      - name: Check out CI code
+        uses: actions/checkout@v3
+        with:
+          path: ci
+          repository: ${{ inputs.internal_workflow_repository }}
+          ref: ${{ inputs.internal_workflow_branch }}
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Download Moodle ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: moodle-zip-release
+          path: ${{ runner.temp }}/plugin-zip
+      - name: Submit to the Moodle Marketplace
+        env:
+          MOODLE_MARKETPLACE_TOKEN: ${{ secrets.MOODLE_MARKETPLACE_TOKEN }}
+        run: bash ci/.github/scripts/submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip"

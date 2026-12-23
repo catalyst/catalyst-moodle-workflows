@@ -95,6 +95,6 @@ if ! git -C "$plugin_dir" push --quiet "$remote" "HEAD:refs/heads/${PUSH_BRANCH}
     exit 1
 fi
 if [ "${AUTO_COMMIT_TOKEN_SET:-}" = false ]; then
-    echo "::notice::Pushed with the default token, so GitHub does not run any checks for the new commit. Give the workflow an AUTO_COMMIT_TOKEN secret with a token that can push, to run them."
+    echo "::notice::Pushed with the default token, so GitHub holds the checks for the new commit until someone approves them. Give the workflow an AUTO_COMMIT_TOKEN secret with a token that can push, to have them run as soon as it is pushed."
 fi
 echo "Pushed the generated files to ${PUSH_BRANCH}."

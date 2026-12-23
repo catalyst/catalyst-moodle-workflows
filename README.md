@@ -155,9 +155,12 @@ With `composer_source: true`, the plugin is defined by its `composer.json`. Its 
 workflow keeps them up to date:
 
 * **Pull requests** run the tests, and update the generated files. If they changed, they are committed to the branch of
-  the pull request by the `generate_files` job. GitHub does not start any workflows for a commit that was pushed with the
-  default token, so the checks do not run for it. To have them run, give the workflow an `AUTO_COMMIT_TOKEN` secret, which
-  is a token that can push to the branches (a personal access token or the token of a GitHub App). A pull request of a
+  the pull request by the `generate_files` job. A commit that was pushed with the default token is attributed to
+  `github-actions[bot]`, and GitHub holds the checks for it as `action_required` until someone approves them, so they do not
+  run by themselves. To have them run as soon as the commit is pushed, give the workflow an `AUTO_COMMIT_TOKEN` secret,
+  which is a token that can push to the branches (a personal access token with write access to the contents of the
+  repository, or the token of a GitHub App). The commit is still authored by the bot, but the push is by the owner of the
+  token, who is trusted. A pull request of a
   fork cannot be pushed to, so it fails when the files are out of date instead. The tests themselves always make
   `version.php` again from `composer.json` first, so they are of what `composer.json` says.
 * **Pushes** do not run any tests, as they ran on the pull request. A push to a branch that is released from (a
@@ -186,7 +189,19 @@ that is on another commit fails the job, because the version was not bumped.
 
 The calling workflow must grant `permissions: contents: write`, to push the generated files and to make the release.
 
-On this branch the Marketplace release and the GitLab Composer publish jobs are removed, so nothing is published.
+The same ZIP is then sent to the Moodle Marketplace by the `marketplace_release` job, which downloads the
+`moodle-zip-release` artifact and submits it as a new version of the plugin with the
+[Marketplace API](https://moodledev.io/general/community/plugincontribution/marketplace-api/moodle-marketplace-api). The
+ZIP is sent as it is, so the Marketplace gets the dependencies in it. This is why the `moodlehq/moodle-plugin-release`
+workflow is not used: it makes its own ZIP of the tag with `git archive`, which has no `vendor/`. The Marketplace reads
+the build number, release name, maturity and Moodle versions out of the `version.php` in the ZIP. The release notes are of
+the changelog of the plugin (the first of `CHANGES.md`, `CHANGELOG.md` and the like, in the order of the plugin-release
+workflow), cut to the 10000 characters that the Marketplace takes, and the tag, branch and repository of the release are
+sent too. The job is separate from the GitHub release, so each can be run again on its own, but a version that the
+Marketplace already has is refused, so the job fails when run again for it. It needs the `MOODLE_MARKETPLACE_TOKEN` secret,
+and without it nothing is sent, with a warning. This is only for plugins that are defined by their `composer.json`.
+
+On this branch the GitLab Composer publish job is removed, so nothing is published to it.
 
 moodle-plugin-ci is installed in the jobs that use the snapshot images by putting the code of the branch under test over
 the copy in the snapshot, which is quick and needs no new snapshots. The other jobs install it from git with the
