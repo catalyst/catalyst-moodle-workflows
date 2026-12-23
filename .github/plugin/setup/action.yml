@@ -53,7 +53,7 @@ runs:
       with:
         php-version: ${{ inputs.php }}
         ini-values: max_input_vars=5000
-        extensions: pgsql, mysqli, zip, gd, xmlrpc, soap, ${{ inputs.database == 'mssql' && 'sqlsrv,' || '' }} ${{ inputs.extra_php_extensions }}
+        extensions: pgsql, mysqli, zip, gd, xmlrpc, soap, dom, ${{ inputs.database == 'mssql' && 'sqlsrv,' || '' }} ${{ inputs.extra_php_extensions }}
         coverage: none
 
     - name: Install Microsoft SQL Server ODBC driver
@@ -108,10 +108,22 @@ runs:
         echo "Add moodle-plugin-ci binaries to PATH took $((END_TS - START_TS))s"
       shell: bash
 
-    - name: Generate plugin version
+    # The checks need the dependencies of the plugin. Its thirdpartylibs.xml lists vendor/, which moodle-plugin-ci fails on
+    # when it is not there, and the plugin loads its autoloader. The locked ones are installed. A lock that is missing, or
+    # cannot install composer.json, is one that a pull request makes again, so the tests are still of what composer.json
+    # says, and the dependencies are resolved here.
+    - name: Generate plugin version and install dependencies
       if: ${{ inputs.composer_source == 'true' }}
       shell: bash
-      run: moodle-plugin-ci composer-build --force "$GITHUB_WORKSPACE/plugin"
+      run: |
+        status=0
+        moodle-plugin-ci composer-build --force --vendor "$GITHUB_WORKSPACE/plugin" || status=$?
+        if [ "$status" -eq 3 ]; then
+          echo "::notice::composer.lock is missing, or cannot install composer.json, so the dependencies are resolved afresh for the tests."
+          moodle-plugin-ci composer-build --force --update-lock "$GITHUB_WORKSPACE/plugin"
+        elif [ "$status" -ne 0 ]; then
+          exit "$status"
+        fi
 
     - name: Generate en_AU locale
       # Only PHPUnit and Behat need it, which are the jobs that pass a database.

@@ -133,12 +133,32 @@ class InstallPluginCiTest extends TestCase {
         $extract = array_search('Pull snapshot Docker image and extract artifacts', $names, true);
         $overlay = array_search('Use the moodle-plugin-ci under test', $names, true);
         $path = array_search('Add moodle-plugin-ci binaries to PATH', $names, true);
-        $generate = array_search('Generate plugin version', $names, true);
+        $generate = array_search('Generate plugin version and install dependencies', $names, true);
         $this->assertNotFalse($extract);
         $this->assertGreaterThan($extract, $overlay);
         $this->assertGreaterThan($overlay, $path);
         $this->assertGreaterThan($path, $generate);
         $this->assertSame('./ci/.github/plugin/install-plugin-ci', $action['runs']['steps'][$overlay]['uses']);
         $this->assertSame('${{ github.workspace }}/m-ci', $action['runs']['steps'][$overlay]['with']['overlay']);
+    }
+
+    // moodle-plugin-ci fails on a thirdpartylibs.xml that lists a vendor/ which is not there, and the plugin loads its
+    // autoloader, so the checks and the tests need the dependencies.
+    public function test_setup_action_installs_the_dependencies_of_a_plugin_of_composer_json(): void {
+        $action = Yaml::parseFile(__DIR__ . '/../.github/plugin/setup/action.yml');
+        $step = array_values(array_filter(
+            $action['runs']['steps'],
+            fn(array $step): bool => ($step['name'] ?? '') === 'Generate plugin version and install dependencies'
+        ))[0];
+
+        $this->assertSame("\${{ inputs.composer_source == 'true' }}", $step['if']);
+        $this->assertStringContainsString('composer-build --force --vendor "$GITHUB_WORKSPACE/plugin"', $step['run']);
+        // The locked ones are installed, and only when they cannot be (the exit code 3) are they resolved.
+        $this->assertStringContainsString('-eq 3', $step['run']);
+        $this->assertStringContainsString('composer-build --force --update-lock "$GITHUB_WORKSPACE/plugin"', $step['run']);
+        $this->assertStringContainsString('exit "$status"', $step['run'], 'Any other failure fails the job.');
+
+        $php = array_values(array_filter($action['runs']['steps'], fn(array $step): bool => str_starts_with($step['name'] ?? '', 'Setup PHP')))[0];
+        $this->assertStringContainsString(' dom,', $php['with']['extensions'], 'thirdpartylibs.xml is made with it.');
     }
 }
