@@ -82,7 +82,7 @@ Below lists the available inputs which are _all optional_:
 | disable_phplint          | Set `true` to disable phplint tests.                                                                                                                                                     |
 | disable_phpunit          | Set `true` to disable phpunit tests. Without plugin test directories, plugin unit tests are skipped but privacy tests still run.                                                          |
 | enable_mssql             | Set `true` to add SQL Server PHPUnit jobs. Disabled by default due to higher matrix cost and lower usage; uses SQL Server 2017 or 2019 according to the Moodle branch minimum. |
-| enable_composer_publish  | Publish the Composer package after successful tests on pushes to protected `MOODLE_*_STABLE` or `*-catalyst` branches, and wait for the GitLab publish pipeline to pass (needs the `COMPOSER_BASE_URL`, `COMPOSER_PROJECT_ID`, `COMPOSER_TRIGGER_TOKEN` and `COMPOSER_API_TOKEN` secrets; the API token needs `read_api` on the target project, and the job fails if any secret is missing). Defaults to `true`. |
+| enable_composer_publish  | Publish the Composer package on pushes to protected `MOODLE_*_STABLE` or `*-catalyst` branches, and wait for the GitLab publish pipeline to pass (needs the `COMPOSER_BASE_URL`, `COMPOSER_PROJECT_ID`, `COMPOSER_TRIGGER_TOKEN` and `COMPOSER_API_TOKEN` secrets; the API token needs `read_api` on the target project, and the job fails if any secret is missing). Defaults to `true`. |
 | disable_grunt            | Set `true` to disable grunt.                                                                                                                                                             |
 | disable_mustache         | Set `true` to disable mustache.                                                                                                                                                          |
 | disable_master           | If `true`, this will skip testing against moodle/master branch                                                                                                                           |
@@ -149,7 +149,7 @@ To view or modify the full matrix, please see it here: [.github/actions/matrix/m
 
 ## How does this automate releases?
 
-Whenever a change is made to version.php, the workflow is triggered on a release branch (e.g. __main__ / __MOODLE_XX_STABLE__), and tests pass, a `v<version>` git tag is created and the release is published to the Moodle Marketplace via `moodlehq/moodle-plugin-release`.
+Whenever a change is made to version.php, the workflow is triggered on a release branch (e.g. __main__ / __MOODLE_XX_STABLE__), a `v<version>` git tag is created and the release is published to the Moodle Marketplace via `moodlehq/moodle-plugin-release`. Tests run only on pull requests (pre-merge); pushes only run releases.
 
 The `MOODLE_MARKETPLACE_TOKEN` secret must be set, otherwise no release is made.
 

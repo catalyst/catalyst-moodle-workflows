@@ -116,7 +116,7 @@ on:
 
 jobs:
   prepare_matrix:
-    # Only PRs, and pushes to protected or release-named branches, run CI. Other pushes would duplicate the PR run.
+    # Tests only run on PRs. Pushes to protected or release-named branches only run releases.
     # Every other job depends on this one, so they skip with it.
     if: |
       github.event_name == 'pull_request' ||
@@ -220,6 +220,8 @@ jobs:
     name: Static checks
     runs-on: ubuntu-latest
     needs: prepare_matrix
+    # Tests only run pre-merge on pull requests; pushes only run releases.
+    if: github.event_name == 'pull_request'
     steps:
       - name: Pre-pull snapshot image
         run: |
@@ -406,6 +408,7 @@ jobs:
   grunt:
     runs-on: ubuntu-latest
     needs: prepare_matrix
+    if: github.event_name == 'pull_request'
     steps:
       - name: Pre-pull snapshot image
         run: |
@@ -456,7 +459,7 @@ jobs:
   phpunit:
     name: ${{ matrix.moodle-branch-short }} - phpunit - php${{ matrix.php }} - ${{ matrix.database }}
     needs: prepare_matrix
-    if: needs.prepare_matrix.result == 'success' && fromJson(needs.prepare_matrix.outputs.phpunit_matrix).include[0] != null
+    if: github.event_name == 'pull_request' && needs.prepare_matrix.result == 'success' && fromJson(needs.prepare_matrix.outputs.phpunit_matrix).include[0] != null
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare_matrix.outputs.phpunit_matrix) }}
@@ -689,7 +692,7 @@ jobs:
   behat:
     name: ${{ matrix.moodle-branch-short }} - behat - php${{ matrix.php }} - ${{ matrix.database }}
     needs: prepare_matrix
-    if: needs.prepare_matrix.result == 'success' && fromJson(needs.prepare_matrix.outputs.behat_matrix).include[0] != null
+    if: github.event_name == 'pull_request' && needs.prepare_matrix.result == 'success' && fromJson(needs.prepare_matrix.outputs.behat_matrix).include[0] != null
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare_matrix.outputs.behat_matrix) }}
@@ -877,12 +880,7 @@ jobs:
         shell: bash
   prepare_release:
     name: Prepare plugin release
-    needs:
-      - prepare_matrix
-      - phpunit
-      - behat
-      - static
-      - grunt
+    needs: prepare_matrix
     # If it matches a standard branch naming convention, it should permit a
     # release to happen, otherwise this step should be skipped.
     # Patterns allowed:
@@ -890,15 +888,8 @@ jobs:
     # - MOODLE_XXX_STABLE
     # - main
     #
-    # We use always() + explicit failure/cancelled checks instead of the
-    # default success() because success() returns false when any dependency
-    # is 'skipped'. When behat or phpunit are disabled their matrix is empty
-    # and those jobs are skipped, which would otherwise prevent release from
-    # running even though all real checks passed.
+    # Tests are not run post-merge; they run pre-merge on pull requests.
     if: |
-      always() &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled') &&
       needs.prepare_matrix.outputs.release_required == 'true' &&
       inputs.disable_release == false &&
       inputs.enable_release == true
@@ -1021,16 +1012,8 @@ jobs:
 
   composer_publish:
     name: Trigger GitLab pipeline
-    needs:
-      - prepare_matrix
-      - phpunit
-      - behat
-      - static
-      - grunt
+    needs: prepare_matrix
     if: |
-      always() &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'push' &&
       github.ref_type == 'branch' &&
       github.ref_protected &&
