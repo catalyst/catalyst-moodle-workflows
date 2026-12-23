@@ -975,7 +975,13 @@ jobs:
           name: moodle-zip-release
           path: ${{ runner.temp }}/composer-artifacts/moodle-plugin.zip
           if-no-files-found: error
+      - name: Tag Composer release
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/.github/scripts/tag-composer-release.sh plugin "${RUNNER_TEMP}/composer-artifacts/composer-release"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
         run: bash ci/.github/scripts/create-github-release.sh "${RUNNER_TEMP}/composer-artifacts/composer-release" "${RUNNER_TEMP}/composer-artifacts/moodle-plugin.zip"

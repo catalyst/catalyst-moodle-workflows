@@ -86,7 +86,7 @@ SH);
         return array_values(array_filter($this->calls(), fn(string $call): bool => preg_match('/^release (create|upload)/', $call) === 1));
     }
 
-    public function test_creates_a_prerelease_with_both_files(): void {
+    public function test_creates_a_release_with_both_files(): void {
         [$status, $output] = $this->release();
         $this->assertSame(0, $status, $output);
 
@@ -94,8 +94,8 @@ SH);
         $this->assertCount(1, $created);
         $this->assertStringStartsWith('release create v20261223.9 ', $created[0]);
         $this->assertStringContainsString('--target ' . self::SHA, $created[0]);
-        $this->assertStringContainsString('--prerelease', $created[0]);
-        $this->assertStringContainsString('--latest=false', $created[0]);
+        $this->assertStringNotContainsString('--prerelease', $created[0]);
+        $this->assertStringNotContainsString('--latest', $created[0]);
         $this->assertStringContainsString('--title mod_cms 20261223.9', $created[0]);
         $this->assertStringContainsString('--repo catalyst/moodle-mod_cms', $created[0]);
 
@@ -120,6 +120,23 @@ SH);
         $this->assertCount(1, $calls);
         $this->assertStringStartsWith('release upload v20261223.9 ', $calls[0]);
         $this->assertStringContainsString('--clobber', $calls[0]);
+
+        // A release that an earlier version made as a pre-release becomes a normal one.
+        $this->assertContains('release edit v20261223.9 --repo catalyst/moodle-mod_cms --prerelease=false', $this->calls());
+    }
+
+    // The tag is on the commit that was built from the plugin commit, which is what the release is targeted at.
+    public function test_the_tag_is_expected_on_the_release_commit(): void {
+        $built = str_repeat('3', 40);
+
+        [$status, $output] = $this->release(['RELEASE_COMMIT' => $built, 'TAG_REF' => 'commit ' . $built]);
+        $this->assertSame(0, $status, $output);
+        $this->assertStringContainsString('--target ' . $built, $this->mutatingCalls()[0]);
+
+        // A tag on the commit of the plugin is not the release commit.
+        [$status, $output] = $this->release(['RELEASE_COMMIT' => $built, 'TAG_REF' => 'commit ' . self::SHA]);
+        $this->assertNotSame(0, $status);
+        $this->assertStringContainsString('already exists on another commit', $output);
     }
 
     public function test_tag_without_release_on_the_same_commit_is_released(): void {
@@ -167,8 +184,13 @@ SH);
 
         $names = array_map(fn(array $step): string => $step['name'] ?? '', $job['steps']);
         $release = array_search('Create GitHub release', $names, true);
+        $tag = array_search('Tag Composer release', $names, true);
         $this->assertNotFalse($release);
-        $this->assertGreaterThan(array_search('Build artifacts', $names, true), $release);
+        $this->assertGreaterThan(array_search('Build artifacts', $names, true), $tag);
+        $this->assertGreaterThan($tag, $release);
+        $this->assertStringContainsString('tag-composer-release.sh', $job['steps'][$tag]['run']);
+        $this->assertSame('${{ github.token }}', $job['steps'][$tag]['env']['GH_TOKEN']);
+        $this->assertSame('${{ steps.tag.outputs.commit }}', $job['steps'][$release]['env']['RELEASE_COMMIT']);
         $this->assertStringContainsString('create-github-release.sh', $job['steps'][$release]['run']);
         $this->assertSame('${{ github.token }}', $job['steps'][$release]['env']['GH_TOKEN']);
     }

@@ -2,7 +2,7 @@
 # Usage: bash create-github-release.sh <composer-release-dir> <moodle-zip>
 # Creates a GitHub release, tagged with the plugin version, with the two plugin releases attached: the Composer release
 # (zipped) and the Moodle plugin ZIP. Needs gh, php and zip on the PATH, and GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA set.
-# The release is marked as a pre-release, because it is for testing the releases before they are published anywhere.
+# The tag is expected to be on RELEASE_COMMIT, as made by tag-composer-release.sh, or else on GITHUB_SHA.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -28,6 +28,7 @@ read -r component version < <(php -r '
     echo $m[1] . "_" . $name . " " . $version . "\n";
 ' "$release_dir/composer.json")
 tag="v${version}"
+release_commit="${RELEASE_COMMIT:-$GITHUB_SHA}"
 
 # Asset names are fixed, so a release that is built again replaces its assets.
 work_dir="$(mktemp -d)"
@@ -44,7 +45,7 @@ if tag_ref="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq '.obj
     if [ "$tag_type" = tag ]; then
         tag_commit="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tag_commit}" --jq '.object.sha')"
     fi
-    if [ "$tag_commit" != "$GITHUB_SHA" ]; then
+    if [ "$tag_commit" != "$release_commit" ]; then
         echo "::error::Tag ${tag} already exists on another commit. Bump the plugin version to release."
         exit 1
     fi
@@ -53,16 +54,16 @@ fi
 if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
     echo "Release ${tag} already exists, replacing its files."
     gh release upload "$tag" "$composer_asset" "$moodle_asset" --repo "$GITHUB_REPOSITORY" --clobber
+    # It may have been created as a pre-release by an earlier version of this script.
+    gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease=false
 else
     gh release create "$tag" "$composer_asset" "$moodle_asset" \
         --repo "$GITHUB_REPOSITORY" \
-        --target "$GITHUB_SHA" \
+        --target "$release_commit" \
         --title "${component} ${version}" \
-        --notes "Pre-release of ${GITHUB_SHA}, to test the releases before they are published.
+        --notes "Built from ${GITHUB_SHA}.
 
 * \`$(basename "$composer_asset")\`: the Composer release.
-* \`$(basename "$moodle_asset")\`: the Moodle plugin ZIP, with its dependencies." \
-        --prerelease \
-        --latest=false
+* \`$(basename "$moodle_asset")\`: the Moodle plugin ZIP, with its dependencies."
 fi
 echo "Released ${tag}."

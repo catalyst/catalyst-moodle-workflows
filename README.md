@@ -160,11 +160,17 @@ releases:
   freshly resolved `composer.lock`, the production `vendor/` dependencies and a generated `thirdpartylibs.xml`. Any source
   lock file and root `vendor/` are excluded.
 
-Both are uploaded as workflow artifacts, and attached to a GitHub pre-release tagged `v<composer version>` (the
-composer release zipped as `COMPONENT-VERSION-composer.zip`, the ZIP as `COMPONENT-VERSION.zip`). This is for testing
-the releases before they are published anywhere. Building the same commit again replaces the files of its release,
-while a tag that is on another commit fails the job, because the version was not bumped. The calling workflow must
-grant `permissions: contents: write`.
+Both are uploaded as workflow artifacts. The Composer release is also tagged `v<composer version>`: a commit of the
+release is made, with the commit of the plugin as its parent, and only that tag is pushed. The commit is on no branch,
+so the branches of the plugin do not change, and a Composer repository such as Packagist can serve the release from the
+tag, which Composer reads like any other (it needs the `version` in `composer.json` to match the tag, which it does). The
+same release is always the same commit, so building it again is safe, while a tag that is on another commit fails the job,
+because the version was not bumped. A tag made by an earlier version of this workflow is on the commit of the plugin, so
+that version has to be bumped, or its tag deleted.
+
+The tag also has a GitHub release, with both files attached (the composer release zipped as
+`COMPONENT-VERSION-composer.zip`, the ZIP as `COMPONENT-VERSION.zip`), and building the same release again replaces its
+files. The calling workflow must grant `permissions: contents: write`, to push the tag and to make the release.
 
 On this branch the Marketplace release and the GitLab Composer publish jobs are removed, so nothing is published.
 
