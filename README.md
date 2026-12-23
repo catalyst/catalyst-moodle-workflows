@@ -155,7 +155,7 @@ for the `composer.json` properties it reads and how they become `version.php`.
 
 On a publishable push changing `composer.json`, after successful tests and with releases enabled, CI builds two
 releases:
-* `composer-release`: the source with the generated `version.php`, and the plugin provided as `moodle-plugin/COMPONENT`.
+* `composer-release`: the source without development files such as `.github` (`moodle-plugin-ci clean`), with the generated `version.php`, and the plugin provided as `moodle-plugin/COMPONENT`.
 * `moodle-zip-release`: a Moodle plugin ZIP of that release, built with `composer-build --vendor`, so it also has a
   freshly resolved `composer.lock`, the production `vendor/` dependencies and a generated `thirdpartylibs.xml`. Any source
   lock file and root `vendor/` are excluded.

@@ -19,10 +19,12 @@ if [ -e "$output_dir/composer-release" ] || [ -e "$output_dir/zip-stage" ] || [ 
     exit 1
 fi
 
-# The Composer release: the source with a version.php, without anything that is only a dependency of a build.
+# The Composer release: the source with a version.php, without development files, and without anything that is only a
+# dependency of a build.
 mkdir "$output_dir/composer-release"
 rsync -a --exclude=.git --exclude=/vendor --exclude=/composer.lock \
     "$source_dir/" "$output_dir/composer-release/"
+moodle-plugin-ci clean "$output_dir/composer-release"
 moodle-plugin-ci composer-build "$output_dir/composer-release"
 
 # The ZIP release: the Composer release with its dependencies, in a folder named after the plugin.

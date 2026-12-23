@@ -16,11 +16,15 @@ class ComposerArtifactsTest extends TestCase {
         mkdir("{$this->workspace}/plugin/.git", 0777, true);
         mkdir("{$this->workspace}/plugin/vendor", 0777, true);
 
-        // Stands in for moodle-plugin-ci: logs its arguments, and writes what composer-build would.
+        // Stands in for moodle-plugin-ci: logs its arguments, and does what clean and composer-build would.
         file_put_contents("{$this->workspace}/bin/moodle-plugin-ci", <<<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >> "$CALLS"
+if [ "$1" = clean ]; then
+    rm -rf "$2/.github" "$2/.gitignore"
+    exit 0
+fi
 [ "$1" = composer-build ]
 if [ "$2" = --vendor ]; then
     dir="$3"
@@ -39,6 +43,9 @@ SH);
         file_put_contents("{$this->workspace}/plugin/vendor/old.txt", 'old dependency');
         file_put_contents("{$this->workspace}/plugin/composer.lock", 'obsolete lock');
         file_put_contents("{$this->workspace}/plugin/.hidden", 'included');
+        mkdir("{$this->workspace}/plugin/.github");
+        file_put_contents("{$this->workspace}/plugin/.github/ci.yml", 'development file');
+        file_put_contents("{$this->workspace}/plugin/.gitignore", 'development file');
     }
 
     protected function tearDown(): void {
@@ -73,6 +80,8 @@ SH);
         $this->assertFileExists("$release/version.php");
         $this->assertFileExists("$release/.hidden");
         $this->assertFileDoesNotExist("$release/.git/config");
+        $this->assertFileDoesNotExist("$release/.github");
+        $this->assertFileDoesNotExist("$release/.gitignore");
         $this->assertFileDoesNotExist("$release/composer.lock");
         $this->assertDirectoryDoesNotExist("$release/vendor");
 
@@ -84,16 +93,16 @@ SH);
         $this->assertContains('cms/thirdpartylibs.xml', $entries);
         $this->assertNotContains('cms/vendor/old.txt', $entries);
         $this->assertNotContains('cms/.git/config', $entries);
+        $this->assertNotContains('cms/.github/ci.yml', $entries);
 
-        // The vendor step builds on the Composer release, which is built first.
+        // The Composer release is cleaned, then built, and the vendor step builds on it. The ZIP is not cleaned again.
         $calls = file("{$this->workspace}/calls", FILE_IGNORE_NEW_LINES);
-        $this->assertSame("composer-build $release", $calls[0]);
-        $this->assertSame("composer-build --vendor {$this->workspace}/output/zip-stage/cms", $calls[1]);
-        $this->assertCount(2, $calls);
+        $this->assertSame(["clean $release", "composer-build $release", "composer-build --vendor {$this->workspace}/output/zip-stage/cms"], $calls);
 
         $this->assertFileDoesNotExist("{$this->workspace}/plugin/version.php");
         $this->assertSame('obsolete lock', file_get_contents("{$this->workspace}/plugin/composer.lock"));
         $this->assertSame('old dependency', file_get_contents("{$this->workspace}/plugin/vendor/old.txt"));
+        $this->assertSame('development file', file_get_contents("{$this->workspace}/plugin/.gitignore"));
     }
 
     public function test_does_not_overwrite_existing_release_files(): void {
