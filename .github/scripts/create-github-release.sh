@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Usage: bash create-github-release.sh <plugin-dir> <moodle-zip>
+# Usage: bash create-github-release.sh <plugin-dir> <moodle-zip> [--composer-source]
 # Creates a GitHub release for the plugin, tagged with its version on the commit $GITHUB_SHA, with the Moodle plugin ZIP
 # attached. The tag is a normal tag of the plugin, on the commit that is released. The component and the version are in
-# the composer.json of the plugin. Needs gh and php on the PATH, and GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA set.
+# the composer.json of the plugin with --composer-source, and in its version.php without it. Needs gh and php on the PATH,
+# and GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA set.
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-    echo "Usage: bash create-github-release.sh <plugin-dir> <moodle-zip>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != "--composer-source" ]; }; then
+    echo "Usage: bash create-github-release.sh <plugin-dir> <moodle-zip> [--composer-source]" >&2
     exit 1
 fi
 
@@ -14,20 +15,7 @@ plugin_dir="$(cd "$1" && pwd)"
 moodle_zip="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 [ -f "$moodle_zip" ] || { echo "No such file: $2" >&2; exit 1; }
 
-# The component and version, as they are written in composer.json.
-read -r component version < <(php -r '
-    $composer = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
-    $type = $composer["type"] ?? "";
-    $name = $composer["extra"]["installer-name"] ?? "";
-    $version = $composer["version"] ?? "";
-    if (!preg_match("/^moodle-([a-z][a-z0-9_]*)$/D", $type, $m) || !preg_match("/^[a-z][a-z0-9_]*$/D", $name)
-        || !preg_match("/^\d{8}\.\d{1,2}(\.\d{1,2})?$/D", $version)) {
-        fwrite(STDERR, "composer.json needs a Moodle type, extra.installer-name and a YYYYMMDD.XX[.YY] version.\n");
-        exit(1);
-    }
-    echo $m[1] . "_" . $name . " " . $version . "\n";
-' "$plugin_dir/composer.json")
-tag="v${version}"
+read -r component version tag _ < <(php "$(dirname "${BASH_SOURCE[0]}")/release-info.php" "$plugin_dir" ${3:-})
 
 # The asset name is fixed, so a release that is built again replaces its asset.
 work_dir="$(mktemp -d)"

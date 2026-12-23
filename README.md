@@ -82,8 +82,8 @@ Below lists the available inputs which are _all optional_:
 | disable_phplint          | Set `true` to disable phplint tests.                                                                                                                                                     |
 | disable_phpunit          | Set `true` to disable phpunit tests. Without plugin test directories, plugin unit tests are skipped but privacy tests still run.                                                          |
 | enable_mssql             | Set `true` to add SQL Server PHPUnit jobs. Disabled by default due to higher matrix cost and lower usage; uses SQL Server 2017 or 2019 according to the Moodle branch minimum. |
-| enable_composer_publish  | Publish the Composer package after successful tests on pushes to protected `MOODLE_*_STABLE` or `*-catalyst` branches, and wait for the GitLab publish pipeline to pass (needs the `COMPOSER_BASE_URL`, `COMPOSER_PROJECT_ID`, `COMPOSER_TRIGGER_TOKEN` and `COMPOSER_API_TOKEN` secrets; the API token needs `read_api` on the target project, and the job fails if any secret is missing). Defaults to `true`. |
-| composer_source | The plugin is defined by its `composer.json`: its `version.php`, `thirdpartylibs.xml` and `provide` entry are made from it and committed to pull requests, and a release is a tag with the Moodle ZIP attached instead of publishing. Defaults to `false`. |
+| enable_composer_publish  | Publish the Composer package after successful tests on pushes to protected `MOODLE_*_STABLE` or `*-catalyst` branches, and wait for the GitLab publish pipeline to pass (needs the `COMPOSER_BASE_URL`, `COMPOSER_PROJECT_ID`, `COMPOSER_TRIGGER_TOKEN` and `COMPOSER_API_TOKEN` secrets; the API token needs `read_api` on the target project, and the job fails if any secret is missing). Does nothing with `composer_source`, which is published to Packagist instead. Defaults to `true`. |
+| composer_source | The plugin is defined by its `composer.json`: its `version.php`, `thirdpartylibs.xml` and `provide` entry are made from it and committed to pull requests, and the release ZIP has its `vendor/` dependencies in it. The GitLab publish is skipped, as Packagist serves the tag. Defaults to `false`. |
 | disable_grunt            | Set `true` to disable grunt.                                                                                                                                                             |
 | disable_mustache         | Set `true` to disable mustache.                                                                                                                                                          |
 | disable_master           | If `true`, this will skip testing against moodle/master branch                                                                                                                           |
@@ -199,22 +199,30 @@ the changelog of the plugin (the first of `CHANGES.md`, `CHANGELOG.md` and the l
 workflow), cut to the 10000 characters that the Marketplace takes, and the tag, branch and repository of the release are
 sent too. The job is separate from the GitHub release, so each can be run again on its own, but a version that the
 Marketplace already has is refused, so the job fails when run again for it. It needs the `MOODLE_MARKETPLACE_TOKEN` secret,
-and without it nothing is sent, with a warning. This is only for plugins that are defined by their `composer.json`.
+and without it nothing is sent, with a warning.
 
-On this branch the GitLab Composer publish job is removed, so nothing is published to it.
+Without `composer_source`, the release is the same, except that the plugin is as it is in the repository (with whatever
+`vendor/` it has), the version is the `$plugin->version` of its `version.php` and the tag is `v<$plugin->version>`.
+
+Nothing is published to the GitLab Composer repository for a plugin that is defined by its `composer.json`: the
+`composer_publish` job only runs when `composer_source` is `false`. Packagist is the Composer repository instead. It has no
+job, as it finds the new `v<composer version>` tag itself, through the webhook of the GitHub repository, once the package is
+submitted to it.
 
 moodle-plugin-ci is installed in the jobs that use the snapshot images by putting the code of the branch under test over
 the copy in the snapshot, which is quick and needs no new snapshots. The other jobs install it from git with the
-[install-plugin-ci](.github/plugin/install-plugin-ci/action.yml) action. Both use a temporary moodle-plugin-ci branch
-while the commands are being tested.
+[install-plugin-ci](.github/plugin/install-plugin-ci/action.yml) action, which uses the `main-catalyst` branch unless it is
+given another.
 
 ## How does this automate releases?
 
-Whenever a change is made to version.php, the workflow is triggered on a release branch (e.g. __main__ / __MOODLE_XX_STABLE__), a `v<version>` git tag is created and the release is published to the Moodle Marketplace via `moodlehq/moodle-plugin-release`. Tests run only on pull requests (pre-merge); pushes only run releases.
+Every plugin is released the same way. Whenever the version changes on a release branch (e.g. __main__ / __MOODLE_XX_STABLE__) (`version.php`, or `composer.json` with `composer_source`), a `v<version>` git tag is created on the commit, a GitHub release of the tag is made with the Moodle plugin ZIP attached, and that same ZIP is sent to the Moodle Marketplace. The ZIP is the plugin without development files such as `.github`; with `composer_source` it also has its `vendor/` dependencies. Tests run only on pull requests (pre-merge); pushes only run releases.
 
-The `MOODLE_MARKETPLACE_TOKEN` secret must be set, otherwise no release is made.
+The Composer package is published in one place only: to the GitLab Composer repository when `composer_source` is `false` (`enable_composer_publish`), and to Packagist, from the tag, when it is `true`.
 
-The calling workflow must grant `permissions: contents: write` so the tag can be pushed. If the tag already exists on a different commit (version not bumped), the tag job fails and the release is skipped.
+The `MOODLE_MARKETPLACE_TOKEN` secret must be set to release to the Marketplace. Without it the GitHub release is still made, and the Marketplace step is skipped with a warning.
+
+The calling workflow must grant `permissions: contents: write` so the tag and release can be created. If the tag already exists on a different commit (version not bumped), the release job fails.
 
 To configure the secret, create a repository secret named `MOODLE_MARKETPLACE_TOKEN` in your plugin's **Settings > Secrets** section, holding your Moodle Marketplace access token.
 * For the latest branch/stable releases on the Marketplace we **MUST** bump plugin version (e.g. by date).

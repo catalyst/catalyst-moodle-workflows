@@ -8,8 +8,7 @@ inputs:
   ref:
     description: 'Branch or tag of moodle-plugin-ci to use'
     required: false
-    # Temporary: testing the composer-build command, switch back to main-catalyst once it is merged.
-    default: 'composerfirst'
+    default: 'main-catalyst'
   overlay:
     description: 'Existing install of moodle-plugin-ci to put the code over, instead of installing from scratch. Its dependencies are kept.'
     required: false

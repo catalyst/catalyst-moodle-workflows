@@ -46,7 +46,7 @@ SH);
         exec('rm -rf ' . escapeshellarg($this->workspace));
     }
 
-    private function submit(array $env = []): array {
+    private function submit(array $env = [], string $flag = '--composer-source'): array {
         $env += [
             'PATH' => "{$this->workspace}/bin:" . getenv('PATH'),
             'CALLS' => "{$this->workspace}/calls",
@@ -61,11 +61,12 @@ SH);
             $assignments .= $name . '=' . escapeshellarg($value) . ' ';
         }
         exec(sprintf(
-            '%sbash %s %s %s 2>&1',
+            '%sbash %s %s %s %s 2>&1',
             $assignments,
             escapeshellarg(__DIR__ . '/../.github/scripts/submit-to-marketplace.sh'),
             escapeshellarg("{$this->workspace}/plugin"),
-            escapeshellarg("{$this->workspace}/moodle-plugin.zip")
+            escapeshellarg("{$this->workspace}/moodle-plugin.zip"),
+            $flag
         ), $output, $status);
         return [$status, implode("\n", $output)];
     }
@@ -103,6 +104,19 @@ SH);
         $this->assertSame('MOODLE_503_STABLE', $this->formValue('vcsBranch'));
         $this->assertSame('https://github.com/catalyst/moodle-mod_cms', $this->formValue('vcsRepositoryUrl'));
         $this->assertStringContainsString('Submitted mod_cms v20261223.9, as version 871 (build 2026122309, status in_testing).', $output);
+    }
+
+    // A plugin that is not defined by its composer.json is released as its version.php says.
+    public function test_a_plugin_that_is_not_defined_by_composer_json_is_submitted_as_its_version_php_says(): void {
+        unlink("{$this->workspace}/plugin/composer.json");
+        file_put_contents("{$this->workspace}/plugin/version.php", "<?php\n\$plugin->component = 'mod_cms';\n\$plugin->version = 2026122309;\n");
+
+        [$status, $output] = $this->submit([], '');
+
+        $this->assertSame(0, $status, $output);
+        $args = $this->args();
+        $this->assertSame('https://marketplace.moodle.com/api/plugins/mod_cms/versions', end($args));
+        $this->assertSame('v2026122309', $this->formValue('vcsTag'));
     }
 
     // Only the token is secret, and it must not be anywhere a log can show it.

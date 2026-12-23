@@ -90,17 +90,18 @@ class ComposerWorkflowTest extends TestCase {
         );
     }
 
-    // The release is of what was tested in the pull request, so it needs no tests of its own, but does need the
-    // generated files to be what composer.json says.
+    // The release is of what was tested in the pull request, so it needs no tests of its own. A plugin that is defined by its
+    // composer.json also needs the generated files to be what composer.json says.
     public function test_the_release_checks_the_generated_files_and_attaches_the_zip(): void {
-        $job = $this->workflow['jobs']['composer_release'];
+        $job = $this->workflow['jobs']['release'];
 
         $this->assertSame('prepare_matrix', $job['needs']);
         $this->assertSame('write', $job['permissions']['contents']);
-        $this->assertStringContainsString('inputs.composer_source == true', $job['if']);
         $this->assertStringContainsString("release_required == 'true'", $job['if']);
+        $this->assertStringNotContainsString('composer_source', $job['if'], 'Every plugin is released.');
+        $this->assertSame("\${{ inputs.composer_source && '--composer-source' || '' }}", $job['env']['COMPOSER_SOURCE_FLAG']);
 
-        $names = $this->stepNames('composer_release');
+        $names = $this->stepNames('release');
         $order = array_map(fn(string $name) => array_search($name, $names, true), [
             'Install moodle-plugin-ci',
             'Check the generated files are up to date',
@@ -113,34 +114,57 @@ class ComposerWorkflowTest extends TestCase {
         sort($sorted);
         $this->assertSame($sorted, $order, 'The steps are in order.');
 
-        $this->assertStringContainsString('update-generated-files.sh plugin --check', $this->step('composer_release', 'Check the generated files are up to date')['run']);
-        $this->assertStringContainsString('build-plugin-zip.sh', $this->step('composer_release', 'Build Moodle ZIP')['run']);
-        $release = $this->step('composer_release', 'Create GitHub release');
-        $this->assertStringContainsString('create-github-release.sh plugin', $release['run']);
+        $check = $this->step('release', 'Check the generated files are up to date');
+        $this->assertSame('inputs.composer_source', $check['if']);
+        $this->assertStringContainsString('update-generated-files.sh plugin --check', $check['run']);
+        $this->assertStringContainsString('build-plugin-zip.sh plugin "${RUNNER_TEMP}/plugin-zip" ${COMPOSER_SOURCE_FLAG}', $this->step('release', 'Build Moodle ZIP')['run']);
+        $release = $this->step('release', 'Create GitHub release');
+        $this->assertStringContainsString('create-github-release.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip" ${COMPOSER_SOURCE_FLAG}', $release['run']);
         $this->assertSame('${{ github.token }}', $release['env']['GH_TOKEN']);
     }
 
-    // The Marketplace gets the ZIP that was built for the release, with its dependencies, not a ZIP that it makes of the tag.
+    // The Marketplace gets the ZIP that was built for the release, not a ZIP that it makes of the tag.
     public function test_the_marketplace_gets_the_zip_of_the_release(): void {
         $job = $this->workflow['jobs']['marketplace_release'];
 
-        $this->assertSame('composer_release', $job['needs']);
-        $this->assertSame("needs.composer_release.result == 'success'", $job['if']);
+        $this->assertSame('release', $job['needs']);
+        $this->assertSame("needs.release.result == 'success'", $job['if']);
+        $this->assertArrayNotHasKey('uses', $job, 'The moodlehq workflow makes its own ZIP, without the dependencies.');
+        $this->assertSame("\${{ inputs.composer_source && '--composer-source' || '' }}", $job['env']['COMPOSER_SOURCE_FLAG']);
 
         $download = $this->step('marketplace_release', 'Download Moodle ZIP');
         $this->assertSame('actions/download-artifact@v4', $download['uses']);
         // The artifact that the release uploaded.
-        $upload = $this->step('composer_release', 'Upload Moodle ZIP');
+        $upload = $this->step('release', 'Upload Moodle ZIP');
         $this->assertSame($upload['with']['name'], $download['with']['name']);
 
         $submit = $this->step('marketplace_release', 'Submit to the Moodle Marketplace');
         $this->assertSame('${{ secrets.MOODLE_MARKETPLACE_TOKEN }}', $submit['env']['MOODLE_MARKETPLACE_TOKEN']);
-        $this->assertStringContainsString('submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip"', $submit['run']);
+        $this->assertStringContainsString('submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip" ${COMPOSER_SOURCE_FLAG}', $submit['run']);
         $this->assertArrayHasKey('MOODLE_MARKETPLACE_TOKEN', $this->workflow['on']['workflow_call']['secrets']);
 
         $names = $this->stepNames('marketplace_release');
         $this->assertLessThan(array_search('Submit to the Moodle Marketplace', $names, true), array_search('Download Moodle ZIP', $names, true));
-        $this->assertStringNotContainsString('moodlehq/moodle-plugin-release', file_get_contents(__DIR__ . '/../.github/workflows/ci.yml'), 'That workflow makes its own ZIP.');
+    }
+
+    // There is one release for every plugin, and composer_source only changes what is in it. The GitLab publish is the one
+    // thing that is not for a plugin that is defined by its composer.json, as that goes to Packagist, which has no job as it
+    // finds the new tag itself.
+    public function test_there_is_one_release_and_only_the_gitlab_publish_depends_on_composer_source(): void {
+        $jobs = $this->workflow['jobs'];
+
+        foreach (['prepare_release', 'create_marketplace_tag'] as $legacy) {
+            $this->assertArrayNotHasKey($legacy, $jobs);
+        }
+        $this->assertStringContainsString('inputs.composer_source == false', $jobs['composer_publish']['if']);
+
+        $using = array_keys(array_filter($jobs, fn(array $job): bool => str_contains($job['if'] ?? '', 'composer_source')));
+        sort($using);
+        $this->assertSame(['composer_publish', 'generate_files'], $using);
+
+        foreach (array_keys($jobs) as $name) {
+            $this->assertStringNotContainsStringIgnoringCase('packagist', $name);
+        }
     }
 
     // The plugin of a branch is what is released, so only the copy that becomes the ZIP is cleaned of development files.
@@ -170,7 +194,7 @@ class ComposerWorkflowTest extends TestCase {
         $uses = [
             'prepare_matrix' => 'composer-build',
             'generate_files' => 'update-generated-files.sh',
-            'composer_release' => 'update-generated-files.sh',
+            'release' => 'update-generated-files.sh',
         ];
         foreach ($uses as $job => $script) {
             $names = $this->stepNames($job);

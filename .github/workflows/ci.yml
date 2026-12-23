@@ -240,7 +240,6 @@ jobs:
 
   static:
     name: Static checks
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     needs: prepare_matrix
     # Tests only run pre-merge on pull requests; pushes only run releases.
@@ -446,7 +445,6 @@ jobs:
           exit "${failed}"
         shell: bash
   grunt:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     needs: prepare_matrix
     if: github.event_name == 'pull_request'
@@ -922,6 +920,46 @@ jobs:
       - name: Run behat
         run: moodle-plugin-ci behat --profile chrome
         shell: bash
+  # Not for a plugin that is defined by its composer.json: that is published to Packagist, which finds the new tag itself.
+  composer_publish:
+    name: Trigger GitLab pipeline
+    needs: prepare_matrix
+    if: |
+      inputs.composer_source == false &&
+      github.event_name == 'push' &&
+      github.ref_type == 'branch' &&
+      github.ref_protected &&
+      (
+        (startsWith(github.ref_name, 'MOODLE_') && endsWith(github.ref_name, '_STABLE')) ||
+        endsWith(github.ref_name, '-catalyst')
+      ) &&
+      inputs.enable_composer_publish == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out plugin code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 1
+          submodules: true
+
+      - name: Check out CI code
+        uses: actions/checkout@v3
+        with:
+          path: ci
+          repository: ${{ inputs.internal_workflow_repository }}
+          ref: ${{ inputs.internal_workflow_branch }}
+          token: ${{ github.token }}
+
+      - name: Trigger GitLab pipeline and wait for the result
+        # Waits for the publish pipeline, which can queue behind other publishes.
+        timeout-minutes: 60
+        uses: ./ci/.github/plugin/composer-publish
+        with:
+          base_url: ${{ secrets.COMPOSER_BASE_URL }}
+          project_id: ${{ secrets.COMPOSER_PROJECT_ID }}
+          trigger_token: ${{ secrets.COMPOSER_TRIGGER_TOKEN }}
+          api_token: ${{ secrets.COMPOSER_API_TOKEN }}
+
   # On a pull request, the files that are made from composer.json are made again, and committed to the branch of the
   # pull request. The pull request of a fork cannot be pushed to, so it only fails when they are out of date.
   generate_files:
@@ -969,19 +1007,22 @@ jobs:
           MODE: ${{ github.event.pull_request.head.repo.full_name == github.repository && '--commit' || '--check' }}
         run: bash ci/.github/scripts/update-generated-files.sh plugin "${MODE}"
 
-  # On a push to a branch that is released from, a release is made when composer.json changed. The files that are made
-  # from it are already committed, so the commit is the release for Composer, and a Moodle ZIP with the dependencies is
-  # attached to it. The tests ran on the pull request, so they do not run again.
-  composer_release:
+  # On a push to a branch that is released from, a release is made when the version changed: composer.json with
+  # composer_source, and version.php without it. A GitHub release of the tag has the Moodle ZIP attached, which is what the
+  # Marketplace gets too. With composer_source, the ZIP also has the dependencies in vendor/, and the commit is the release
+  # for Composer, as the files that are made from composer.json are already committed. The tests ran on the pull request,
+  # so they do not run again.
+  release:
     name: Release Moodle ZIP
     needs: prepare_matrix
     if: |
       needs.prepare_matrix.result == 'success' &&
       needs.prepare_matrix.outputs.release_required == 'true' &&
-      inputs.composer_source == true &&
       inputs.disable_release == false &&
       inputs.enable_release == true
     runs-on: ubuntu-latest
+    env:
+      COMPOSER_SOURCE_FLAG: ${{ inputs.composer_source && '--composer-source' || '' }}
     # Needed to create the release. The calling workflow must grant it too.
     permissions:
       contents: write
@@ -1011,9 +1052,10 @@ jobs:
         uses: ./ci/.github/plugin/install-plugin-ci
       # A release of files that were not made from composer.json would be a release of something that was not tested.
       - name: Check the generated files are up to date
+        if: inputs.composer_source
         run: bash ci/.github/scripts/update-generated-files.sh plugin --check
       - name: Build Moodle ZIP
-        run: bash ci/.github/scripts/build-plugin-zip.sh plugin "${RUNNER_TEMP}/plugin-zip"
+        run: bash ci/.github/scripts/build-plugin-zip.sh plugin "${RUNNER_TEMP}/plugin-zip" ${COMPOSER_SOURCE_FLAG}
       - name: Upload Moodle ZIP
         uses: actions/upload-artifact@v4
         with:
@@ -1023,16 +1065,18 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash ci/.github/scripts/create-github-release.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip"
+        run: bash ci/.github/scripts/create-github-release.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip" ${COMPOSER_SOURCE_FLAG}
 
-  # The ZIP of the release is sent to the Moodle Marketplace as it is, with its dependencies, instead of the Marketplace
-  # making one of the tag. It is a job of its own, so a release that was made on GitHub is not made again when this one is
-  # run again, and the other way around. Nothing is sent without the MOODLE_MARKETPLACE_TOKEN secret.
+  # The ZIP of the release is sent to the Moodle Marketplace as it is, instead of the Marketplace making one of the tag,
+  # which would not have the dependencies. It is a job of its own, so a release that was made on GitHub is not made again
+  # when this one is run again, and the other way around. Nothing is sent without the MOODLE_MARKETPLACE_TOKEN secret.
   marketplace_release:
     name: Release to the Moodle Marketplace
-    needs: composer_release
-    if: needs.composer_release.result == 'success'
+    needs: release
+    if: needs.release.result == 'success'
     runs-on: ubuntu-latest
+    env:
+      COMPOSER_SOURCE_FLAG: ${{ inputs.composer_source && '--composer-source' || '' }}
     steps:
       - name: Check out plugin
         uses: actions/checkout@v3
@@ -1055,4 +1099,4 @@ jobs:
       - name: Submit to the Moodle Marketplace
         env:
           MOODLE_MARKETPLACE_TOKEN: ${{ secrets.MOODLE_MARKETPLACE_TOKEN }}
-        run: bash ci/.github/scripts/submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip"
+        run: bash ci/.github/scripts/submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip" ${COMPOSER_SOURCE_FLAG}

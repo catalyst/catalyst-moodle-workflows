@@ -33,7 +33,11 @@ esac
 SH);
         chmod("{$this->workspace}/bin/moodle-plugin-ci", 0755);
 
-        file_put_contents("{$this->workspace}/plugin/composer.json", json_encode(['extra' => ['installer-name' => 'cms']]));
+        file_put_contents("{$this->workspace}/plugin/composer.json", json_encode([
+            'type' => 'moodle-mod',
+            'version' => '20261223.9',
+            'extra' => ['installer-name' => 'cms'],
+        ]));
         file_put_contents("{$this->workspace}/plugin/version.php", '<?php // committed');
         file_put_contents("{$this->workspace}/plugin/.git/config", 'not for release');
         file_put_contents("{$this->workspace}/plugin/.github/ci.yml", 'development file');
@@ -47,15 +51,16 @@ SH);
         exec('rm -rf ' . escapeshellarg($this->workspace));
     }
 
-    private function build(string $env = ''): array {
+    private function build(string $env = '', string $flag = '--composer-source'): array {
         $command = sprintf(
-            '%sPATH=%s:$PATH CALLS=%s bash %s %s %s 2>&1',
+            '%sPATH=%s:$PATH CALLS=%s bash %s %s %s %s 2>&1',
             $env,
             escapeshellarg("{$this->workspace}/bin"),
             escapeshellarg("{$this->workspace}/calls"),
             escapeshellarg(__DIR__ . '/../.github/scripts/build-plugin-zip.sh'),
             escapeshellarg("{$this->workspace}/plugin"),
-            escapeshellarg("{$this->workspace}/output")
+            escapeshellarg("{$this->workspace}/output"),
+            $flag
         );
         exec($command, $output, $status);
         return [$status, implode("\n", $output)];
@@ -91,6 +96,28 @@ SH);
         $this->assertSame('old dependency', file_get_contents("{$this->workspace}/plugin/vendor/old.txt"));
         $this->assertSame('development file', file_get_contents("{$this->workspace}/plugin/.gitignore"));
         $this->assertFileExists("{$this->workspace}/plugin/.github/ci.yml");
+    }
+
+    // A plugin that is not defined by its composer.json is released as it is, in a folder named after its component, without
+    // making anything from composer.json, and with the vendor/ that it has.
+    public function test_a_plugin_that_is_not_defined_by_composer_json_is_zipped_as_it_is(): void {
+        unlink("{$this->workspace}/plugin/composer.json");
+        file_put_contents("{$this->workspace}/plugin/version.php", "<?php\n\$plugin->component = 'mod_cms';\n\$plugin->version = 2026122309;\n");
+
+        [$status, $output] = $this->build('', '');
+        $this->assertSame(0, $status, $output);
+
+        exec(sprintf('unzip -Z1 %s', escapeshellarg("{$this->workspace}/output/moodle-plugin.zip")), $entries);
+        $this->assertContains('cms/version.php', $entries);
+        $this->assertContains('cms/vendor/old.txt', $entries);
+        $this->assertNotContains('cms/.github/ci.yml', $entries);
+        $this->assertNotContains('cms/.git/config', $entries);
+        $this->assertNotContains('cms/thirdpartylibs.xml', $entries);
+        exec(sprintf('unzip -p %s cms/version.php', escapeshellarg("{$this->workspace}/output/moodle-plugin.zip")), $version);
+        $this->assertStringContainsString('2026122309', implode("\n", $version));
+
+        // Only cleaned. composer-build is for a plugin that composer.json defines.
+        $this->assertSame(["clean {$this->workspace}/output/zip-stage/cms"], file("{$this->workspace}/calls", FILE_IGNORE_NEW_LINES));
     }
 
     // A lock that cannot install composer.json is not made again, as the ZIP would have dependencies that were not tested.

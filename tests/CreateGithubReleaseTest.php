@@ -55,7 +55,7 @@ SH);
         rmdir($this->workspace);
     }
 
-    private function release(array $env = []): array {
+    private function release(array $env = [], string $flag = '--composer-source'): array {
         $env += [
             'PATH' => "{$this->workspace}/bin:" . getenv('PATH'),
             'CALLS' => "{$this->workspace}/calls",
@@ -68,11 +68,12 @@ SH);
             $assignments .= $name . '=' . escapeshellarg($value) . ' ';
         }
         exec(sprintf(
-            '%sbash %s %s %s 2>&1',
+            '%sbash %s %s %s %s 2>&1',
             $assignments,
             escapeshellarg(__DIR__ . '/../.github/scripts/create-github-release.sh'),
             escapeshellarg("{$this->workspace}/release"),
-            escapeshellarg("{$this->workspace}/moodle-plugin.zip")
+            escapeshellarg("{$this->workspace}/moodle-plugin.zip"),
+            $flag
         ), $output, $status);
         return [$status, implode("\n", $output)];
     }
@@ -102,6 +103,20 @@ SH);
         $assets = array_map('basename', glob("{$this->workspace}/assets/*"));
         $this->assertSame(['mod_cms-20261223.9.zip'], $assets);
         $this->assertSame('not really a zip', file_get_contents("{$this->workspace}/assets/mod_cms-20261223.9.zip"));
+    }
+
+    // A plugin that is not defined by its composer.json is released as its version.php says.
+    public function test_a_plugin_that_is_not_defined_by_composer_json_is_released_as_its_version_php_says(): void {
+        unlink("{$this->workspace}/release/composer.json");
+        file_put_contents("{$this->workspace}/release/version.php", "<?php\n\$plugin->component = 'mod_cms';\n\$plugin->version = 2026122309;\n");
+
+        [$status, $output] = $this->release([], '');
+
+        $this->assertSame(0, $status, $output);
+        $created = $this->mutatingCalls();
+        $this->assertStringStartsWith('release create v2026122309 ', $created[0]);
+        $this->assertStringContainsString('--title mod_cms 2026122309', $created[0]);
+        $this->assertSame(['mod_cms-2026122309.zip'], array_map('basename', glob("{$this->workspace}/assets/*")));
     }
 
     // Building the same commit again replaces the file of its release.

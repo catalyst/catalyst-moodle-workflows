@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Usage: bash submit-to-marketplace.sh <plugin-dir> <moodle-zip>
+# Usage: bash submit-to-marketplace.sh <plugin-dir> <moodle-zip> [--composer-source]
 # Submits the Moodle plugin ZIP of a release to the Moodle Marketplace as a new version of the plugin, with the Marketplace
 # API (https://moodledev.io/general/community/plugincontribution/marketplace-api/moodle-marketplace-api). The ZIP is sent as
-# it is, so the Marketplace gets the dependencies in it. The Marketplace reads the build number, the release name, the
-# maturity and the supported Moodle versions out of its version.php. The component is in the composer.json of the plugin,
-# which also has the version of the tag, and the release notes are of the changelog of the plugin, if it has one.
+# it is, so the Marketplace gets whatever is in it, such as dependencies. The Marketplace reads the build number, the
+# release name, the maturity and the supported Moodle versions out of its version.php. The component and the version of the
+# tag are in the composer.json of the plugin with --composer-source, and in its version.php without it. The release notes
+# are of the changelog of the plugin, if it has one.
 #
 # MOODLE_MARKETPLACE_TOKEN is the token of the API (https://marketplace.moodle.com/account/security). Nothing is submitted,
 # with a warning, when it is not set, as then there is no Marketplace to release to. Needs curl, jq and php, and
 # GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_REF_NAME. MARKETPLACE_URL can say where the API is instead.
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-    echo "Usage: bash submit-to-marketplace.sh <plugin-dir> <moodle-zip>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != "--composer-source" ]; }; then
+    echo "Usage: bash submit-to-marketplace.sh <plugin-dir> <moodle-zip> [--composer-source]" >&2
     exit 1
 fi
 
@@ -25,20 +26,8 @@ if [ -z "${MOODLE_MARKETPLACE_TOKEN:-}" ]; then
     exit 0
 fi
 
-# The component (the frankenstyle name the Marketplace knows the plugin by) and the tag, from composer.json.
-read -r component version < <(php -r '
-    $composer = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
-    $type = $composer["type"] ?? "";
-    $name = $composer["extra"]["installer-name"] ?? "";
-    $version = $composer["version"] ?? "";
-    if (!preg_match("/^moodle-([a-z][a-z0-9_]*)$/D", $type, $m) || !preg_match("/^[a-z][a-z0-9_]*$/D", $name)
-        || !preg_match("/^\d{8}\.\d{1,2}(\.\d{1,2})?$/D", $version)) {
-        fwrite(STDERR, "composer.json needs a Moodle type, extra.installer-name and a YYYYMMDD.XX[.YY] version.\n");
-        exit(1);
-    }
-    echo $m[1] . "_" . $name . " " . $version . "\n";
-' "$plugin_dir/composer.json")
-tag="v${version}"
+# The component is the frankenstyle name that the Marketplace knows the plugin by.
+read -r component _ tag _ < <(php "$(dirname "${BASH_SOURCE[0]}")/release-info.php" "$plugin_dir" ${3:-})
 
 # The release notes are of the changelog of the plugin, which is the first one of these that there is. The Marketplace takes
 # 10000 characters at most, so a longer changelog is cut, rather than the release being refused for it.
