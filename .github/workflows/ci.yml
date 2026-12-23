@@ -54,6 +54,10 @@ on:
         description: 'If true, enables publishing on pushes to protected MOODLE_*_STABLE or *-catalyst branches'
         type: boolean
         default: true
+      composer_source:
+        description: 'Generate version.php from composer.json and build release artifacts without publishing.'
+        type: boolean
+        default: false
       enable_phpmd:
         type: boolean
         default: false
@@ -113,21 +117,22 @@ on:
         required: false
       COMPOSER_API_TOKEN:
         required: false
+      AUTO_COMMIT_TOKEN:
+        description: 'A token that can push to pull request branches. The generated files are committed with it. A commit that is pushed with the default token has its checks held until someone approves them, and one that is pushed with this token has them run at once.'
+        required: false
 
 jobs:
   prepare_matrix:
-    # Tests only run on PRs. Pushes to protected or release-named branches only run releases.
-    # Every other job depends on this one, so they skip with it.
+    # Tests only run on pull requests. A push only matters to release, which is on the branches that can be released
+    # from, so nothing runs for any other push. Every other job depends on this one, so they skip with it.
     if: |
       github.event_name == 'pull_request' ||
       (
         github.event_name == 'push' &&
         (
-          github.ref_protected ||
-          (startsWith(github.ref_name, 'MOODLE_') && endsWith(github.ref_name, '_STABLE')) ||
-          endsWith(github.ref_name, '-catalyst') ||
-          github.ref_name == 'main' ||
-          github.ref_name == 'master'
+          (startsWith(github.ref, 'refs/heads/MOODLE_') && endsWith(github.ref, '_STABLE')) ||
+          github.ref == 'refs/heads/main' ||
+          (inputs.release_branches != '' && endsWith(github.ref, inputs.release_branches))
         )
       )
     name: prepare test matrix
@@ -148,14 +153,16 @@ jobs:
       lowest_php: ${{ steps.parse-version.outputs.lowest_php }}
       release_required: ${{ (
           contains(github.event_name, 'push') &&
-          steps.check-version.outputs.any_changed == 'true' &&
+          ((inputs.composer_source && steps.check-composer.outputs.any_changed == 'true') ||
+           (!inputs.composer_source && steps.check-version.outputs.any_changed == 'true')) &&
           steps.check-branch.outputs.publishable == 'true'
         ) }}
     steps:
       - name: Check if currently on a publishable branch
         id: check-branch
         run: |
-          publishable=${{ github.event.repository.fork == false &&
+          # A release is a tag, a GitHub release and a ZIP, so any repository makes one. Only the Marketplace needs a token.
+          publishable=${{
           (
             (startsWith(github.ref, 'refs/heads/MOODLE_') &&
             endsWith(github.ref, '_STABLE')) ||
@@ -190,7 +197,7 @@ jobs:
           path: plugin
           submodules: true
       - name: Check if release is required (version.php changes)
-        if: contains(github.event_name, 'push') && steps.check-branch.outputs.publishable == 'true'
+        if: contains(github.event_name, 'push') && steps.check-branch.outputs.publishable == 'true' && !inputs.composer_source
         uses: tj-actions/changed-files@2f7c5bfce28377bc069a65ba478de0a74aa0ca32 # v46.0.1
         id: check-version
         with:
@@ -198,6 +205,21 @@ jobs:
           files: |
             version.php
           since_last_remote_commit: "true"
+      - name: Check if release is required (composer.json changes)
+        if: contains(github.event_name, 'push') && steps.check-branch.outputs.publishable == 'true' && inputs.composer_source
+        uses: tj-actions/changed-files@2f7c5bfce28377bc069a65ba478de0a74aa0ca32 # v46.0.1
+        id: check-composer
+        with:
+          path: plugin
+          files: |
+            composer.json
+          since_last_remote_commit: "true"
+      - name: Install moodle-plugin-ci
+        if: inputs.composer_source
+        uses: ./ci/.github/plugin/install-plugin-ci
+      - name: Generate plugin version
+        if: inputs.composer_source
+        run: moodle-plugin-ci composer-build --force "${GITHUB_WORKSPACE}/plugin"
       # vendor/ is not committed; the parse-version script needs symfony/yaml from it.
       - name: Install CI dependencies
         run: composer install -d "${GITHUB_WORKSPACE}/ci" --no-dev --prefer-dist --no-progress --no-interaction
@@ -246,6 +268,7 @@ jobs:
           extra_php_extensions: ${{ inputs.extra_php_extensions }}
           extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
           moodle_branch: ${{ needs.prepare_matrix.outputs.highest_moodle_branch }}
+          composer_source: ${{ inputs.composer_source }}
       - name: Start static checks summary
         run: echo '### Static checks' >> "$GITHUB_STEP_SUMMARY"
         shell: bash
@@ -336,11 +359,27 @@ jobs:
           path: head
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Generate versions for PR comparison
+        id: generate-pr-versions
+        if: >-
+          !cancelled() &&
+          inputs.composer_source &&
+          steps.setup.outcome == 'success' &&
+          github.event_name == 'pull_request' &&
+          inputs.disable_version_bump_check != true &&
+          ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
+        run: |
+          set -euo pipefail
+          # A base that already has its own version.php predates the Composer based plugin.
+          [ -f base/version.php ] || moodle-plugin-ci composer-build base
+          moodle-plugin-ci composer-build --force head
+        shell: bash
       - name: Determine version policy
         id: version_policy
         if: >-
           !cancelled() &&
           steps.setup.outcome == 'success' &&
+          (!inputs.composer_source || steps.generate-pr-versions.outcome == 'success') &&
           github.event_name == 'pull_request' &&
           inputs.disable_version_bump_check != true &&
           ((startsWith(github.base_ref, 'MOODLE_') && endsWith(github.base_ref, '_STABLE')) || inputs.version_branch_pattern != '')
@@ -432,6 +471,7 @@ jobs:
           extra_php_extensions: ${{ inputs.extra_php_extensions }}
           extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
           moodle_branch: ${{ needs.prepare_matrix.outputs.highest_moodle_branch }}
+          composer_source: ${{ inputs.composer_source }}
       - name: Cache Moodle node dependencies
         id: node_cache
         uses: actions/cache/restore@v4
@@ -530,6 +570,7 @@ jobs:
           moodle_branch: ${{ matrix.moodle-branch }}
           database: ${{ matrix.database }}
           skip_locale: 'true'
+          composer_source: ${{ inputs.composer_source }}
       - name: Wait for locale
         run: |
           # Let the background locale-gen finish (it is a script, so pgrep -x matches its name, not this step), then
@@ -771,6 +812,7 @@ jobs:
           extra_plugin_runners: ${{ inputs.extra_plugin_runners }}
           moodle_branch: ${{ matrix.moodle-branch }}
           database: ${{ matrix.database }}
+          composer_source: ${{ inputs.composer_source }}
       - name: Wait for Selenium to be ready
         run: |
           for i in $(seq 1 30); do
@@ -878,142 +920,12 @@ jobs:
       - name: Run behat
         run: moodle-plugin-ci behat --profile chrome
         shell: bash
-  prepare_release:
-    name: Prepare plugin release
-    needs: prepare_matrix
-    # If it matches a standard branch naming convention, it should permit a
-    # release to happen, otherwise this step should be skipped.
-    # Patterns allowed:
-    # - MOODLE_XX_STABLE
-    # - MOODLE_XXX_STABLE
-    # - main
-    #
-    # Tests are not run post-merge; they run pre-merge on pull requests.
-    if: |
-      needs.prepare_matrix.outputs.release_required == 'true' &&
-      inputs.disable_release == false &&
-      inputs.enable_release == true
-    runs-on: ubuntu-latest
-    outputs:
-      release_mode: ${{ steps.release-info.outputs.release_mode }}
-      tag: ${{ steps.release-info.outputs.tag }}
-    steps:
-      - name: Check out plugin
-        uses: actions/checkout@v7
-      - name: Determine release information
-        id: release-info
-        env:
-          MARKETPLACE_TOKEN: ${{ secrets.MOODLE_MARKETPLACE_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          VERSION="$(
-            sed -nE \
-              's/^[[:space:]]*\$plugin->version[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*;.*$/\1/p' \
-              version.php |
-            head -n 1
-          )"
-
-          if [[ ! "${VERSION}" =~ ^[0-9]+$ ]]; then
-            echo "::error file=version.php::Could not determine plugin version."
-            exit 1
-          fi
-
-          echo "tag=v${VERSION}" >> "${GITHUB_OUTPUT}"
-
-          echo "DEBUG version=${VERSION}"
-          echo "DEBUG event=${GITHUB_EVENT_NAME} ref=${GITHUB_REF} actor=${GITHUB_ACTOR}"
-          echo "DEBUG token length=${#MARKETPLACE_TOKEN}"
-
-          if [ -n "${MARKETPLACE_TOKEN}" ]; then
-            echo "release_mode=marketplace" >> "${GITHUB_OUTPUT}"
-            echo "::notice::Marketplace release is enabled."
-          else
-            echo "release_mode=none" >> "${GITHUB_OUTPUT}"
-            echo "::warning::MOODLE_MARKETPLACE_TOKEN is not available; release will be skipped."
-          fi
-
-          echo "DEBUG outputs written:"
-          cat "${GITHUB_OUTPUT}"
-      - name: Debug release gating
-        env:
-          ENABLE_RELEASE: ${{ inputs.enable_release }}
-          RELEASE_REQUIRED: ${{ needs.prepare_matrix.outputs.release_required }}
-          RELEASE_MODE: ${{ steps.release-info.outputs.release_mode }}
-          TAG: ${{ steps.release-info.outputs.tag }}
-          NEEDS_RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "DEBUG enable_release=${ENABLE_RELEASE}"
-          echo "DEBUG release_required=${RELEASE_REQUIRED}"
-          echo "DEBUG release_mode=${RELEASE_MODE}"
-          echo "DEBUG tag=${TAG}"
-          echo "DEBUG needs results:"
-          echo "${NEEDS_RESULTS}" | grep -E '"(result|[a-z_]+)": \{|"result"' || true
-  create_marketplace_tag:
-    name: Create Marketplace release tag
-    needs:
-      - prepare_release
-    # always() is needed: success() is implicitly applied otherwise and fails
-    # when any transitive ancestor (e.g. behat) was skipped.
-    if: |
-      always() &&
-      needs.prepare_release.result == 'success' &&
-      needs.prepare_release.outputs.release_mode == 'marketplace'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      should_release: ${{ steps.tag.outputs.should_release }}
-    steps:
-      - name: Check out plugin
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Create and push tag
-        id: tag
-        env:
-          TAG: ${{ needs.prepare_release.outputs.tag }}
-        run: |
-          set -euo pipefail
-
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            TAG_COMMIT=$(git rev-list -n 1 "${TAG}")
-
-            if [ "${TAG_COMMIT}" != "${GITHUB_SHA}" ]; then
-              echo "::error::Tag ${TAG} already exists on another commit. Bump the plugin version to release."
-              exit 1
-            fi
-
-            echo "Tag ${TAG} already exists on this commit."
-            echo "should_release=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          git tag "${TAG}" "${GITHUB_SHA}"
-          if ! git push origin "refs/tags/${TAG}"; then
-            echo "::error::Failed to push tag ${TAG}. The calling workflow most likely lacks 'permissions: contents: write'. Add it to the caller's workflow or job."
-            exit 1
-          fi
-          echo "should_release=true" >> "${GITHUB_OUTPUT}"
-  marketplace_release:
-    name: Release to the Moodle Marketplace
-    needs:
-      - prepare_release
-      - create_marketplace_tag
-    if: |
-      always() &&
-      needs.create_marketplace_tag.result == 'success' &&
-      needs.create_marketplace_tag.outputs.should_release == 'true'
-    uses: moodlehq/moodle-plugin-release/.github/workflows/moodle-release.yml@main
-    with:
-      tag: ${{ needs.prepare_release.outputs.tag }}
-    secrets:
-      MOODLE_MARKETPLACE_TOKEN: ${{ secrets.MOODLE_MARKETPLACE_TOKEN }}
-
+  # Not for a plugin that is defined by its composer.json: that is published to Packagist, which finds the new tag itself.
   composer_publish:
     name: Trigger GitLab pipeline
     needs: prepare_matrix
     if: |
+      inputs.composer_source == false &&
       github.event_name == 'push' &&
       github.ref_type == 'branch' &&
       github.ref_protected &&
@@ -1047,3 +959,144 @@ jobs:
           project_id: ${{ secrets.COMPOSER_PROJECT_ID }}
           trigger_token: ${{ secrets.COMPOSER_TRIGGER_TOKEN }}
           api_token: ${{ secrets.COMPOSER_API_TOKEN }}
+
+  # On a pull request, the files that are made from composer.json are made again, and committed to the branch of the
+  # pull request. The pull request of a fork cannot be pushed to, so it only fails when they are out of date.
+  generate_files:
+    name: Update generated files
+    needs: prepare_matrix
+    if: |
+      github.event_name == 'pull_request' &&
+      needs.prepare_matrix.result == 'success' &&
+      inputs.composer_source == true
+    runs-on: ubuntu-latest
+    # Needed to push the generated files. The calling workflow must grant it too.
+    permissions:
+      contents: write
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v3
+        with:
+          path: plugin
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          submodules: true
+          persist-credentials: false
+      - name: Check out CI code
+        uses: actions/checkout@v3
+        with:
+          path: ci
+          repository: ${{ inputs.internal_workflow_repository }}
+          ref: ${{ inputs.internal_workflow_branch }}
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@9e72090525849c5e82e596468b86eb55e9cc5401 # v2.32.0
+        with:
+          php-version: ${{ needs.prepare_matrix.outputs.highest_php }}
+          extensions: dom, ${{ inputs.extra_php_extensions }}
+          coverage: none
+          tools: composer
+      - name: Install moodle-plugin-ci
+        uses: ./ci/.github/plugin/install-plugin-ci
+      - name: Update generated files
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_COMMIT_TOKEN || github.token }}
+          AUTO_COMMIT_TOKEN_SET: ${{ secrets.AUTO_COMMIT_TOKEN != '' }}
+          PUSH_BRANCH: ${{ github.event.pull_request.head.ref }}
+          MODE: ${{ github.event.pull_request.head.repo.full_name == github.repository && '--commit' || '--check' }}
+        run: bash ci/.github/scripts/update-generated-files.sh plugin "${MODE}"
+
+  # On a push to a branch that is released from, a release is made when the version changed: composer.json with
+  # composer_source, and version.php without it. A GitHub release of the tag has the Moodle ZIP attached, which is what the
+  # Marketplace gets too. With composer_source, the ZIP also has the dependencies in vendor/, and the commit is the release
+  # for Composer, as the files that are made from composer.json are already committed. The tests ran on the pull request,
+  # so they do not run again.
+  release:
+    name: Release Moodle ZIP
+    needs: prepare_matrix
+    if: |
+      needs.prepare_matrix.result == 'success' &&
+      needs.prepare_matrix.outputs.release_required == 'true' &&
+      inputs.disable_release == false &&
+      inputs.enable_release == true
+    runs-on: ubuntu-latest
+    env:
+      COMPOSER_SOURCE_FLAG: ${{ inputs.composer_source && '--composer-source' || '' }}
+    # Needed to create the release. The calling workflow must grant it too.
+    permissions:
+      contents: write
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v3
+        with:
+          path: plugin
+          submodules: true
+          persist-credentials: false
+      - name: Check out CI code
+        uses: actions/checkout@v3
+        with:
+          path: ci
+          repository: ${{ inputs.internal_workflow_repository }}
+          ref: ${{ inputs.internal_workflow_branch }}
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@9e72090525849c5e82e596468b86eb55e9cc5401 # v2.32.0
+        with:
+          php-version: ${{ needs.prepare_matrix.outputs.highest_php }}
+          extensions: dom, ${{ inputs.extra_php_extensions }}
+          coverage: none
+          tools: composer
+      - name: Install moodle-plugin-ci
+        uses: ./ci/.github/plugin/install-plugin-ci
+      # A release of files that were not made from composer.json would be a release of something that was not tested.
+      - name: Check the generated files are up to date
+        if: inputs.composer_source
+        run: bash ci/.github/scripts/update-generated-files.sh plugin --check
+      - name: Build Moodle ZIP
+        run: bash ci/.github/scripts/build-plugin-zip.sh plugin "${RUNNER_TEMP}/plugin-zip" ${COMPOSER_SOURCE_FLAG}
+      - name: Upload Moodle ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: moodle-zip-release
+          path: ${{ runner.temp }}/plugin-zip/moodle-plugin.zip
+          if-no-files-found: error
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/.github/scripts/create-github-release.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip" ${COMPOSER_SOURCE_FLAG}
+
+  # The ZIP of the release is sent to the Moodle Marketplace as it is, instead of the Marketplace making one of the tag,
+  # which would not have the dependencies. It is a job of its own, so a release that was made on GitHub is not made again
+  # when this one is run again, and the other way around. Nothing is sent without the MOODLE_MARKETPLACE_TOKEN secret.
+  marketplace_release:
+    name: Release to the Moodle Marketplace
+    needs: release
+    if: needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      COMPOSER_SOURCE_FLAG: ${{ inputs.composer_source && '--composer-source' || '' }}
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v3
+        with:
+          path: plugin
+          persist-credentials: false
+      - name: Check out CI code
+        uses: actions/checkout@v3
+        with:
+          path: ci
+          repository: ${{ inputs.internal_workflow_repository }}
+          ref: ${{ inputs.internal_workflow_branch }}
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Download Moodle ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: moodle-zip-release
+          path: ${{ runner.temp }}/plugin-zip
+      - name: Submit to the Moodle Marketplace
+        env:
+          MOODLE_MARKETPLACE_TOKEN: ${{ secrets.MOODLE_MARKETPLACE_TOKEN }}
+        run: bash ci/.github/scripts/submit-to-marketplace.sh plugin "${RUNNER_TEMP}/plugin-zip/moodle-plugin.zip" ${COMPOSER_SOURCE_FLAG}

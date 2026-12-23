@@ -22,6 +22,10 @@ inputs:
     description: 'Set to true if the caller generates the en_AU.UTF-8 locale itself (e.g. in the background).'
     required: false
     default: 'false'
+  composer_source:
+    description: 'Generate version.php from composer.json before installing the plugin.'
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -49,7 +53,7 @@ runs:
       with:
         php-version: ${{ inputs.php }}
         ini-values: max_input_vars=5000
-        extensions: pgsql, mysqli, zip, gd, xmlrpc, soap, ${{ inputs.database == 'mssql' && 'sqlsrv,' || '' }} ${{ inputs.extra_php_extensions }}
+        extensions: pgsql, mysqli, zip, gd, xmlrpc, soap, dom, ${{ inputs.database == 'mssql' && 'sqlsrv,' || '' }} ${{ inputs.extra_php_extensions }}
         coverage: none
 
     - name: Install Microsoft SQL Server ODBC driver
@@ -88,6 +92,13 @@ runs:
         END_TS=$(date +%s)
         echo "Extract artifacts took $((END_TS - START_TS))s"
 
+    # Temporary: the snapshot image has an older moodle-plugin-ci, so put the branch under test over it. This is quick,
+    # unlike rebuilding the snapshots.
+    - name: Use the moodle-plugin-ci under test
+      uses: ./ci/.github/plugin/install-plugin-ci
+      with:
+        overlay: ${{ github.workspace }}/m-ci
+
     - name: Add moodle-plugin-ci binaries to PATH
       run: |
         START_TS=$(date +%s)
@@ -96,6 +107,23 @@ runs:
         END_TS=$(date +%s)
         echo "Add moodle-plugin-ci binaries to PATH took $((END_TS - START_TS))s"
       shell: bash
+
+    # The checks need the dependencies of the plugin. Its thirdpartylibs.xml lists vendor/, which moodle-plugin-ci fails on
+    # when it is not there, and the plugin loads its autoloader. The locked ones are installed. A lock that is missing, or
+    # cannot install composer.json, is one that a pull request makes again, so the tests are still of what composer.json
+    # says, and the dependencies are resolved here.
+    - name: Generate plugin version and install dependencies
+      if: ${{ inputs.composer_source == 'true' }}
+      shell: bash
+      run: |
+        status=0
+        moodle-plugin-ci composer-build --force --vendor "$GITHUB_WORKSPACE/plugin" || status=$?
+        if [ "$status" -eq 3 ]; then
+          echo "::notice::composer.lock is missing, or cannot install composer.json, so the dependencies are resolved afresh for the tests."
+          moodle-plugin-ci composer-build --force --update-lock "$GITHUB_WORKSPACE/plugin"
+        elif [ "$status" -ne 0 ]; then
+          exit "$status"
+        fi
 
     - name: Generate en_AU locale
       # Only PHPUnit and Behat need it, which are the jobs that pass a database.

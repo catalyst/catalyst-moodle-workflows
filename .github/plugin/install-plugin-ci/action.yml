@@ -1,0 +1,25 @@
+name: 'Install moodle-plugin-ci'
+description: 'Get moodle-plugin-ci from git: install it from scratch, or put its code over an existing install such as the one from a snapshot image'
+inputs:
+  repository:
+    description: 'Git repository to get moodle-plugin-ci from'
+    required: false
+    default: 'https://github.com/catalyst/moodle-plugin-ci.git'
+  ref:
+    description: 'Branch or tag of moodle-plugin-ci to use'
+    required: false
+    default: 'main-catalyst'
+  overlay:
+    description: 'Existing install of moodle-plugin-ci to put the code over, instead of installing from scratch. Its dependencies are kept.'
+    required: false
+    default: ''
+runs:
+  using: "composite"
+  steps:
+    - name: Get moodle-plugin-ci
+      shell: bash
+      env:
+        MOODLE_PLUGIN_CI_REPO: ${{ inputs.repository }}
+        MOODLE_PLUGIN_CI_REF: ${{ inputs.ref }}
+        MOODLE_PLUGIN_CI_OVERLAY: ${{ inputs.overlay }}
+      run: bash "${GITHUB_ACTION_PATH}/../../scripts/install-plugin-ci.sh" "${MOODLE_PLUGIN_CI_REPO}" "${MOODLE_PLUGIN_CI_REF}" "${MOODLE_PLUGIN_CI_OVERLAY}"
